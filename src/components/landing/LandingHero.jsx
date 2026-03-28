@@ -101,18 +101,12 @@ export function LandingHero() {
                         variants={itemVariants}
                         className="flex flex-col sm:flex-row gap-6 mb-24"
                     >
-                        <Link to="/dashboard">
+                        <Link to="/login">
                             <Button className="btn-neural group h-16 text-base">
                                 Try Demo Assessment
                                 <ArrowRight className="w-5 h-5 ml-2 group-hover:translate-x-1 transition-transform" />
                             </Button>
                         </Link>
-                        <Button
-                            variant="outline"
-                            className="h-16 text-base font-display font-bold border-4 border-foreground bg-background hover:bg-foreground hover:text-background shadow-brutal-sm hover:shadow-brutal uppercase tracking-wide"
-                        >
-                            Apply for Beta
-                        </Button>
                     </motion.div>
 
                     {/* Proof Points - Brutalist List */}

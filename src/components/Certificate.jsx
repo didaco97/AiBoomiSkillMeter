@@ -14,11 +14,9 @@ const Certificate = forwardRef(({ userName, courseTitle, completionDate, certifi
             <div className="absolute inset-8 border border-black rounded-lg" />
 
             {/* Logo - Top Left */}
-            <img
-                src="/logo.png"
-                alt="SkillMeter Logo"
-                className="absolute top-12 left-12 w-16 h-16 object-contain"
-            />
+            <div className="absolute top-12 left-12 w-16 h-16 flex items-center justify-center mix-blend-multiply" style={{ backgroundColor: '#00AAFF' }}>
+                <span className="font-display font-bold text-white text-2xl">SM</span>
+            </div>
 
             {/* Rocketboy - Bottom Right */}
             <img

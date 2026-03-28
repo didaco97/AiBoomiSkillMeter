@@ -21,11 +21,9 @@ export function Header() {
     <div className="container mx-auto flex h-16 items-center justify-between">
       {/* Logo */}
       <Link to="/" className="flex items-center gap-2">
-        <img
-          src="/logo.png"
-          alt="SkillMeter"
-          className="h-9 w-9 object-contain"
-        />
+        <div className="w-8 h-8 flex items-center justify-center" style={{ backgroundColor: '#00AAFF' }}>
+          <span className="font-display font-bold text-white text-sm">SM</span>
+        </div>
         <span className="font-heading font-semibold text-xl hidden sm:inline">
           SkillMeter
         </span>

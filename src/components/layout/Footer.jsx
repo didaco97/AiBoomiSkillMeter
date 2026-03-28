@@ -6,7 +6,9 @@ export function Footer() {
         {/* Brand */}
         <div className="col-span-2 md:col-span-1">
           <Link to="/" className="flex items-center gap-2 mb-4">
-            <img src="/logo.png" alt="SkillMeter" className="h-8 w-8 object-contain" />
+            <div className="w-8 h-8 flex items-center justify-center" style={{ backgroundColor: '#00AAFF' }}>
+              <span className="font-display font-bold text-white text-sm">SM</span>
+            </div>
             <span className="font-heading font-semibold text-lg">SkillMeter</span>
           </Link>
           <p className="text-sm text-muted-foreground">

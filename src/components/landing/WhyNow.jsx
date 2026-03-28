@@ -2,6 +2,7 @@ import { motion } from "framer-motion";
 import { Link } from "react-router-dom";
 import { ArrowRight, Clock, Sparkles, Globe } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { GridAnimation } from "@/components/ui/mouse-following-line";
 
 const reasons = [
     {
@@ -24,11 +25,16 @@ const reasons = [
 export function WhyNow() {
     return (
         <section id="why-now" className="py-32 bg-foreground text-background relative overflow-hidden">
-            {/* Geometric decorations */}
-            <div className="absolute top-10 left-10 w-40 h-40 border-8 border-highlight opacity-20" />
-            <div className="absolute bottom-10 right-10 w-32 h-32 bg-highlight opacity-15" />
+            {/* Interactive Grid Background */}
+            <div className="absolute inset-0 z-0">
+               <GridAnimation className="w-full h-full" strokeWidth={2} spacing={40} />
+            </div>
 
-            <div className="container mx-auto px-6 relative z-10">
+            {/* Geometric decorations */}
+            <div className="absolute top-10 left-10 w-40 h-40 border-8 border-highlight opacity-20 pointer-events-none" />
+            <div className="absolute bottom-10 right-10 w-32 h-32 bg-highlight opacity-15 pointer-events-none" />
+
+            <div className="container mx-auto px-6 relative z-10 pointer-events-none">
                 <motion.div
                     initial={{ opacity: 0, y: 20 }}
                     whileInView={{ opacity: 1, y: 0 }}
@@ -84,8 +90,8 @@ export function WhyNow() {
                     <p className="font-body text-3xl font-bold mb-10 opacity-90">
                         Be among the first to verify your skills.
                     </p>
-                    <Link to="/dashboard">
-                        <Button className="h-16 px-12 text-base font-display font-black bg-highlight text-foreground hover:bg-highlight/90 border-4 border-background uppercase tracking-wider group shadow-brutal">
+                    <Link to="/login" className="pointer-events-auto inline-block">
+                        <Button className="h-16 px-12 text-base font-display font-black bg-highlight text-foreground hover:bg-highlight/90 border-4 border-background uppercase tracking-wider group shadow-brutal transition-all">
                             Start Free Assessment
                             <ArrowRight className="w-5 h-5 ml-3 group-hover:translate-x-1 transition-transform" />
                         </Button>

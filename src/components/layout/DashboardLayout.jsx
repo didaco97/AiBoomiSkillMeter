@@ -21,7 +21,6 @@ const getSidebarLinks = (isMentor) => {
   return [
     { icon: Layout, label: 'Dashboard', path: '/dashboard' },
     { icon: Map, label: 'My Roadmap', path: '/roadmap' },
-    { icon: BookOpen, label: 'Learning', path: '/learn' },
     { icon: BarChart2, label: 'Progress', path: '/progress' },
     { icon: Code, label: 'Practice Lab', path: '/practice-lab' },
     { icon: Eye, label: 'Study Room', path: '/study-room' },
@@ -44,11 +43,9 @@ export function DashboardLayout({ children }) {
       {/* Logo Section */}
       <div className="p-6 border-b border-border sticky top-0 bg-sidebar-background z-10">
         <Link to="/" className="flex items-center gap-3">
-          <img
-            src="/logo.png"
-            alt="SkillMeter"
-            className="h-8 w-8 object-contain shrink-0" // Removed grayscale
-          />
+          <div className="w-8 h-8 bg-primary flex items-center justify-center">
+            <span className="font-heading font-bold text-primary-foreground text-sm">SM</span>
+          </div>
           <span className="font-heading font-bold text-xl tracking-tight">SkillMeter</span>
         </Link>
       </div>
@@ -75,18 +72,6 @@ export function DashboardLayout({ children }) {
         })}
       </nav>
 
-      {/* Logout Button */}
-      <div className="p-4 border-t border-border sticky bottom-0 bg-sidebar-background z-10">
-        <Button
-          variant="outline"
-          size="sm"
-          className="w-full justify-start text-muted-foreground hover:text-foreground hover:bg-secondary border-transparent hover:border-border"
-          onClick={logout}
-        >
-          <LogOut className="h-4 w-4 mr-2" />
-          <span>Logout</span>
-        </Button>
-      </div>
     </aside>
 
     {/* Main Content */}

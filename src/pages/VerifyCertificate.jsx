@@ -100,7 +100,9 @@ export default function VerifyCertificate() {
 
                         {/* Header / Logo */}
                         <div className="mb-4">
-                            <img src="/logo.png" alt="SkillMeter AI" className="h-16 w-auto mix-blend-multiply" />
+                            <div className="w-16 h-16 flex items-center justify-center mix-blend-multiply" style={{ backgroundColor: '#00AAFF' }}>
+                                <span className="font-display font-bold text-white text-3xl">SM</span>
+                            </div>
                         </div>
 
                         {/* Status Icon & Title */}
@@ -162,7 +164,9 @@ export default function VerifyCertificate() {
                                 {/* Footer / Signature */}
                                 <div className="pt-8 flex flex-col md:flex-row items-center justify-between gap-8 w-full border-t-2 border-dashed border-zinc-300">
                                     <div className="text-center md:text-left">
-                                        <img src="/logo.png" alt="SkillMeter" className="h-8 w-auto opacity-50 grayscale mb-2 mx-auto md:mx-0" />
+                                        <div className="w-8 h-8 flex items-center justify-center opacity-50 grayscale mb-2 mx-auto md:mx-0" style={{ backgroundColor: '#00AAFF' }}>
+                                            <span className="font-display font-bold text-white text-sm">SM</span>
+                                        </div>
                                         <p className="font-mono text-xs text-zinc-400">Verified by SkillMeter AI</p>
                                     </div>
 
