@@ -148,7 +148,7 @@ flowchart TD
 | **Smart Content Discovery** | Automatic YouTube video integration based on topics |
 | **AI Notes Generation** | Auto-generated study notes for each concept |
 | **Dynamic Quiz Generation** | AI-created assessments with instant feedback |
-| **AI Interview Room** | Fullscreen interview experience with Tavus AI avatar and real-time voice interaction |
+| **AI Interview Room** | Tavus-powered mock interview room with transcript sync and SkillMeter feedback reports |
 
 ### 📚 Learning Features
 | Feature | Description |
@@ -251,7 +251,7 @@ flowchart TD
 | **Gmail SMTP** | Email delivery |
 | **Piston API** | Code execution (12+ languages) |
 
-| **LiveKit** | WebRTC video rooms (planned) |
+| **Tavus CVI** | Full-pipeline conversational interview room |
 | **DiceBear** | Avatar generation |
 
 ---
@@ -306,16 +306,15 @@ SkillMeterAi/
 │   │
 │   ├── 📁 hooks/                    # Custom React Hooks
 │   │   ├── use-toast.js             # Toast notifications
-│   │   └── useInterviewWebSocket.js # WebSocket hook for interviews
+│   │   └── useAIInterview.js        # Tavus interview session lifecycle
 │   │
 │   ├── 📁 lib/                      # Utility functions
 │   │   └── utils.js                 # cn(), tailwind-merge helpers
 │   │
-│   ├── 📁 pages/                    # 21 Route Pages
+│   ├── 📁 pages/                    # Route Pages
 │   │   ├── Dashboard.jsx            # Main dashboard with stats
-│   │   ├── GeminiLiveLab.jsx        # Gemini Live testing page
 │   │   ├── Index.jsx                # Root redirect
-│   │   ├── InterviewRoom.jsx        # Fullscreen AI Interview Room with Tavus avatar
+│   │   ├── InterviewRoom.jsx        # Tavus interview room host + feedback view
 │   │   ├── Landing.jsx              # Public landing page
 │   │   ├── Learn.jsx                # Video + Notes + Quiz learning page
 │   │   ├── Login.jsx                # Login form
@@ -503,8 +502,7 @@ backend/
 | `ContentDiscoveryService` | Generates complete course structures using Gemini |
 | `NotesGeneratorService` | Creates AI-generated study notes |
 | `QuizGeneratorService` | Generates MCQ assessments |
-| `GeminiInterviewService` | Handles mock interview AI logic |
-| `LiveKitService` | Manages WebRTC video tokens |
+| `TavusClient` | Creates Tavus personas, conversations, and transcript fetches |
 
 
 ### Authentication System
@@ -828,11 +826,14 @@ erDiagram
 | `GET` | `/api/trending/` | Trending topics |
 | `GET` | `/api/certificates/verify/{id}/` | Verify certificate |
 
-### WebSocket Endpoints
+### Interview Endpoints
 
-| Endpoint | Messages | Description |
-|----------|----------|-------------|
-| `ws://host/ws/interview/` | `INIT_SESSION`, `USER_ANSWER`, `END_SESSION` | Mock interview real-time communication |
+| Endpoint | Method | Description |
+|----------|--------|-------------|
+| `/api/interview/start/` | `POST` | Create Tavus conversation + persisted `AIInterviewSession` |
+| `/api/interview/{session_id}/end/` | `POST` | End Tavus interview and start transcript/report sync |
+| `/api/interview/{session_id}/status/` | `GET` | Poll Tavus-backed session state and report readiness |
+| `/api/interview/{session_id}/transcript/` | `GET` | Fetch the final stored transcript and report |
 
 ---
 
@@ -863,14 +864,14 @@ QuizGeneratorService.generate_quiz(topic, notes)
 # Returns: [{ question, options, correctAnswer, explanation }]
 ```
 
-#### Interview Service
+#### Interview Services
 ```python
-# Generates interview questions
-GeminiInterviewService.generate_question(topic, level, duration, history)
-# Analyzes interview performance
-GeminiInterviewService.analyze_interview(topic, transcript)
+# Creates Tavus personas and conversations
+TavusClient.create_persona(...)
+TavusClient.create_conversation(...)
+# Stores transcript + deterministic report in Django
+generate_interview_report(topic, transcript_messages)
 ```
-
 ### YouTube Data API v3
 
 ```python
@@ -938,38 +939,25 @@ A "Proctoring-lite" feature that helps users maintain focus during study session
 
 ### 🎤 Mock Interview Simulator
 
-**Files**: `src/pages/MentorConnect.jsx`, `src/hooks/useInterviewWebSocket.js`, `backend/api/consumers.py`
+**Files**: `src/pages/MentorConnect.jsx`, `src/pages/InterviewRoom.jsx`, `src/hooks/useAIInterview.js`, `backend/api/interview_routes.py`
 
-An interactive AI interviewer that conducts realistic technical and behavioral interviews.
+The mock interview experience now runs through **Tavus full-pipeline conversations**. SkillMeter launches the Tavus room, persists the interview session in Django, syncs the final transcript back into the database, and then generates a structured feedback report from the saved conversation.
 
-#### Architecture
+#### Current Flow
+1. `POST /api/interview/start/` creates a Tavus conversation and a persisted `AIInterviewSession`
+2. `InterviewRoom.jsx` embeds Tavus directly instead of streaming microphone audio through the app
+3. `POST /api/interview/{session_id}/end/` closes the interview and starts transcript/report sync
+4. `GET /api/interview/{session_id}/status/` and `/transcript/` expose the final stored report and transcript
+5. Optional Tavus callbacks can push transcript and perception updates back into Django
+
+#### Session Architecture
+```text
+Frontend (React)                    Backend (Django)                     Tavus
+MentorConnect.jsx  --->  POST /api/interview/start/  --->  create persona + conversation
+InterviewRoom.jsx  --->  iframe conversation_url    --->  hosted interview experience
+End Interview      --->  POST /api/interview/{id}/end/  --->  end conversation + fetch transcript
+Status/Transcript  --->  GET status/transcript      --->  persisted AIInterviewSession data
 ```
-Frontend (React)                    Backend (Django)
-┌──────────────────┐               ┌──────────────────┐
-│ MentorConnect.jsx│               │InterviewConsumer │
-│                  │ WebSocket     │                  │
-│ ┌──────────────┐ │<───────────> │ ┌──────────────┐ │
-│ │ Speech-to-   │ │               │ │ Gemini AI    │ │
-│ │ Text API     │ │               │ │ Service      │ │
-│ └──────────────┘ │               │ └──────────────┘ │
-│                  │               │                  │
-│ ┌──────────────┐ │               │ ┌──────────────┐ │
-│ │ Webcam Feed  │ │               │ │ LiveKit      │ │
-│ └──────────────┘ │               │ │ Service      │ │
-└──────────────────┘               └──────────────────┘
-```
-
-#### WebSocket Message Flow
-1. `INIT_SESSION` → Creates interview, returns opening question
-2. `USER_ANSWER` → Processes answer, returns next question
-3. `END_SESSION` → Analyzes transcript, returns performance report
-
-#### AI Interviewer Persona
-- **Name**: Alex
-- **Role**: Senior Technical Interviewer at top tech company
-- **Style**: Professional, direct, rigorous
-- **Topics**: React, Node.js, System Design, Behavioral, DSA
-
 ### 📜 Certificate Verification System
 
 **Files**: `backend/api/utils/certificate.py`, `src/pages/VerifyCertificate.jsx`
@@ -1081,16 +1069,11 @@ Full-featured code editor supporting 12 programming languages.
 - [x] Create mentor stats, availability, payments endpoints
 
 ### Mock Interview Simulator
-- [x] Install channels, daphne, google-genai, livekit-api
-- [x] Configure ASGI for WebSocket support
-- [x] Create `InterviewConsumer` with full implementation
-- [x] Add `InterviewSession` model
-- [x] Create `GeminiInterviewService` with persona
-- [x] Create `LiveKitService` for WebRTC tokens
-
-- [x] Frontend: Create `useInterviewWebSocket` hook
-- [x] Frontend: Integrate WebSocket with simulator UI
-- [x] Refine AI system prompt for realistic interviews
+- [x] Replace the mixed Gemini/WebSocket interview path with Tavus full-pipeline conversations
+- [x] Persist Tavus interview sessions, transcript sync state, and SkillMeter reports in Django
+- [x] Remove browser mic streaming and legacy interview WebSocket consumers
+- [x] Rebuild `InterviewRoom.jsx` around Tavus embed + final report UX
+- [x] Add automated tests for Tavus start, end, callback sync, and mentor meeting-link consistency
 
 ### Documentation
 - [x] Create comprehensive README.md
@@ -1139,7 +1122,7 @@ source venv/bin/activate  # Linux/Mac
 .\venv\Scripts\activate   # Windows
 
 # Install Python dependencies
-pip install django djangorestframework djangorestframework-simplejwt django-cors-headers channels daphne python-dotenv google-generativeai requests reportlab qrcode pillow twilio
+pip install -r requirements.txt
 
 # Run database migrations
 python manage.py migrate
@@ -1163,8 +1146,6 @@ To create your own superuser:
 python manage.py createsuperuser
 ```
 
-# OR with WebSocket support
-daphne -b 0.0.0.0 -p 8000 backend.asgi:application
 ```
 
 ### Quick Start (Both Servers)
@@ -1187,6 +1168,13 @@ Create a `.env` file in the `backend/` directory:
 # AI Services
 GEMINI_API_KEY=your_gemini_api_key
 YOUTUBE_API_KEY=your_youtube_api_key
+TAVUS_API_KEY=your_tavus_api_key
+TAVUS_REPLICA_ID=your_tavus_replica_id
+TAVUS_PERSONA_ID=
+TAVUS_CALLBACK_URL=
+TAVUS_CALLBACK_SECRET=
+TAVUS_TEST_MODE=false
+TAVUS_REQUIRE_AUTH=false
 
 # Email Configuration (Gmail SMTP)
 EMAIL_HOST_USER=your_email@gmail.com
@@ -1197,12 +1185,6 @@ TWILIO_ACCOUNT_SID=your_twilio_sid
 TWILIO_AUTH_TOKEN=your_twilio_token
 TWILIO_WHATSAPP_NUMBER=+14155238886
 
-# LiveKit (Optional - for video calls)
-LIVEKIT_API_KEY=your_livekit_key
-LIVEKIT_API_SECRET=your_livekit_secret
-LIVEKIT_URL=wss://your-livekit-server
-
-
 ```
 
 ### Getting API Keys
@@ -1211,6 +1193,7 @@ LIVEKIT_URL=wss://your-livekit-server
 |---------|------------|
 | **Gemini AI** | [Google AI Studio](https://aistudio.google.com/) |
 | **YouTube API** | [Google Cloud Console](https://console.cloud.google.com/) |
+| **Tavus** | [Tavus Dashboard](https://platform.tavus.io/) |
 | **Twilio** | [Twilio Console](https://console.twilio.com/) |
 | **Gmail App Password** | [Google Account Security](https://myaccount.google.com/security) |
 

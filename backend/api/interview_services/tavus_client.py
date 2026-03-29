@@ -1,295 +1,244 @@
 """
-Tavus CVI (Conversational Video Interface) Client
+Tavus client utilities for SkillMeter's AI interview flow.
 
-Handles integration with Tavus API for:
-- Creating personas (interview behavior/personality)
-- Creating conversations (real-time video sessions)
-- Echo Mode audio streaming (sending Gemini audio to avatar)
-- Conversation lifecycle management
-
-API Reference: https://docs.tavus.io
+This client intentionally uses Tavus as the only live interview provider:
+- Tavus persona creation in full-pipeline mode
+- Tavus conversation creation / ending
+- Verbose conversation fetch for transcript and perception data
 """
 
-import os
-import uuid
-import aiohttp
+from __future__ import annotations
+
+import json
 import logging
-from typing import Optional, Dict, Any
+import os
+import urllib.error
+import urllib.parse
+import urllib.request
 from dataclasses import dataclass
+from typing import Any, Dict, Optional
 
 logger = logging.getLogger(__name__)
 
 
+def _env_flag(name: str, default: bool = False) -> bool:
+    value = os.getenv(name)
+    if value is None:
+        return default
+    return value.strip().lower() in {"1", "true", "yes", "on"}
+
+
+class TavusAPIError(RuntimeError):
+    """Raised when Tavus returns an API or transport error."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        status_code: Optional[int] = None,
+        payload: Optional[Dict[str, Any]] = None,
+    ) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+        self.payload = payload or {}
+
+
 @dataclass
 class TavusConfig:
-    """Configuration for Tavus API client."""
+    """Runtime configuration for the Tavus API client."""
+
     api_key: str
     base_url: str = "https://tavusapi.com/v2"
-    replica_id: str = ""  # Default avatar to use
+    replica_id: str = ""
+    persona_id: str = ""
+    callback_url: str = ""
+    callback_secret: str = ""
+    require_auth: bool = False
+    test_mode: bool = False
+    timeout_seconds: int = 30
+    max_participants: int = 2
+
+    @classmethod
+    def from_env(cls) -> "TavusConfig":
+        return cls(
+            api_key=os.getenv("TAVUS_API_KEY", "").strip(),
+            base_url=os.getenv("TAVUS_BASE_URL", "https://tavusapi.com/v2").rstrip("/"),
+            replica_id=os.getenv("TAVUS_REPLICA_ID", "").strip(),
+            persona_id=os.getenv("TAVUS_PERSONA_ID", "").strip(),
+            callback_url=os.getenv("TAVUS_CALLBACK_URL", "").strip(),
+            callback_secret=os.getenv("TAVUS_CALLBACK_SECRET", "").strip(),
+            require_auth=_env_flag("TAVUS_REQUIRE_AUTH", default=False),
+            test_mode=_env_flag("TAVUS_TEST_MODE", default=False),
+            timeout_seconds=int(os.getenv("TAVUS_TIMEOUT_SECONDS", "30")),
+            max_participants=max(2, int(os.getenv("TAVUS_MAX_PARTICIPANTS", "2"))),
+        )
+
+    def validate(self) -> list[str]:
+        errors: list[str] = []
+        if not self.api_key:
+            errors.append("TAVUS_API_KEY is not set")
+        if not self.replica_id and not self.persona_id:
+            errors.append("Set TAVUS_REPLICA_ID or TAVUS_PERSONA_ID")
+        return errors
 
 
 class TavusClient:
-    """
-    Async client for Tavus Conversational Video Interface API.
-    
-    Example usage:
-        client = TavusClient(TavusConfig(api_key="..."))
-        persona = await client.create_persona("Interviewer", system_prompt)
-        conversation = await client.create_conversation(persona["persona_id"])
-        # User is now in video call at conversation["conversation_url"]
-        await client.send_audio(conversation["conversation_id"], audio_base64)
-    """
-    
-    def __init__(self, config: Optional[TavusConfig] = None):
-        if config is None:
-            config = TavusConfig(
-                api_key=os.getenv("TAVUS_API_KEY", ""),
-                replica_id=os.getenv("TAVUS_REPLICA_ID", "")
-            )
-        self.config = config
-        self._session: Optional[aiohttp.ClientSession] = None
-    
+    """Small synchronous Tavus API wrapper used by interview routes."""
+
+    def __init__(self, config: Optional[TavusConfig] = None) -> None:
+        self.config = config or TavusConfig.from_env()
+
     @property
     def headers(self) -> Dict[str, str]:
         return {
             "x-api-key": self.config.api_key,
-            "Content-Type": "application/json"
+            "Content-Type": "application/json",
         }
-    
-    async def _get_session(self) -> aiohttp.ClientSession:
-        """Get or create aiohttp session."""
-        if self._session is None or self._session.closed:
-            self._session = aiohttp.ClientSession()
-        return self._session
-    
-    async def close(self):
-        """Close the HTTP session."""
-        if self._session and not self._session.closed:
-            await self._session.close()
-    
-    async def create_persona(
-        self, 
-        name: str, 
-        system_prompt: str,
-        enable_echo_mode: bool = True
+
+    def _request(
+        self,
+        method: str,
+        path: str,
+        *,
+        payload: Optional[Dict[str, Any]] = None,
+        query: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
-        """
-        Create a Tavus persona for the interview.
-        
-        A persona defines the behavior and capabilities of the avatar.
-        With Echo Mode enabled, we can send our own audio (from Gemini)
-        to be lip-synced by the avatar.
-        
-        Args:
-            name: Persona name (e.g., "Python_Interviewer")
-            system_prompt: Instructions for the AI (passed to LLM if not using Echo Mode)
-            enable_echo_mode: If True, disables Tavus's built-in mic/LLM pipeline.
-                             We'll send audio directly via send_audio().
-        
-        Returns:
-            Dict with persona_id and other metadata
-        """
-        session = await self._get_session()
-        
-        payload = {
+        errors = self.config.validate()
+        if errors:
+            raise TavusAPIError("; ".join(errors))
+
+        url = f"{self.config.base_url}/{path.lstrip('/')}"
+        if query:
+            clean_query = {
+                key: value
+                for key, value in query.items()
+                if value is not None and value != ""
+            }
+            if clean_query:
+                url = f"{url}?{urllib.parse.urlencode(clean_query)}"
+
+        body = None
+        if payload is not None:
+            body = json.dumps(payload).encode("utf-8")
+
+        request = urllib.request.Request(
+            url=url,
+            data=body,
+            headers=self.headers,
+            method=method.upper(),
+        )
+
+        try:
+            with urllib.request.urlopen(request, timeout=self.config.timeout_seconds) as response:
+                raw = response.read().decode("utf-8").strip()
+                if not raw:
+                    return {}
+                return json.loads(raw)
+        except urllib.error.HTTPError as exc:
+            raw = exc.read().decode("utf-8").strip()
+            parsed: Dict[str, Any]
+            if raw:
+                try:
+                    parsed = json.loads(raw)
+                except json.JSONDecodeError:
+                    parsed = {"raw": raw}
+            else:
+                parsed = {}
+
+            message = (
+                parsed.get("error")
+                or parsed.get("message")
+                or f"Tavus returned HTTP {exc.code}"
+            )
+            logger.error("Tavus API error on %s %s: %s", method, url, message)
+            raise TavusAPIError(message, status_code=exc.code, payload=parsed) from exc
+        except urllib.error.URLError as exc:
+            reason = getattr(exc, "reason", exc)
+            logger.error("Unable to reach Tavus on %s %s: %s", method, url, reason)
+            raise TavusAPIError(f"Unable to reach Tavus: {reason}") from exc
+
+    def create_persona(
+        self,
+        *,
+        name: str,
+        system_prompt: str,
+        document_ids: Optional[list[str]] = None,
+        objectives_id: Optional[str] = None,
+        guardrails_id: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        payload: Dict[str, Any] = {
             "persona_name": name,
             "system_prompt": system_prompt,
-            "default_replica_id": self.config.replica_id  # Required: which avatar to use
+            "pipeline_mode": "full",
         }
-        
-        # Note: Echo Mode configuration removed - it was causing 500 errors
-        # The Tavus API v2 may handle echo mode differently or automatically
-        # We'll send audio via the /speak endpoint regardless
-        
-        try:
-            async with session.post(
-                f"{self.config.base_url}/personas",
-                headers=self.headers,
-                json=payload
-            ) as response:
-                response.raise_for_status()
-                data = await response.json()
-                logger.info(f"Created Tavus persona: {data.get('persona_id')}")
-                return data
-                
-        except aiohttp.ClientError as e:
-            logger.error(f"Failed to create Tavus persona: {e}")
-            raise
-    
-    async def create_conversation(
-        self, 
+        if self.config.replica_id:
+            payload["default_replica_id"] = self.config.replica_id
+        if document_ids:
+            payload["document_ids"] = document_ids
+        if objectives_id:
+            payload["objectives_id"] = objectives_id
+        if guardrails_id:
+            payload["guardrails_id"] = guardrails_id
+
+        return self._request("POST", "/personas", payload=payload)
+
+    def create_conversation(
+        self,
+        *,
         persona_id: str,
-        replica_id: Optional[str] = None,
-        conversation_name: Optional[str] = None
+        conversation_name: str,
+        conversational_context: str = "",
+        custom_greeting: str = "",
+        callback_url: str = "",
+        audio_only: bool = False,
+        document_ids: Optional[list[str]] = None,
+        test_mode: Optional[bool] = None,
+        require_auth: Optional[bool] = None,
+        max_participants: Optional[int] = None,
     ) -> Dict[str, Any]:
-        """
-        Create a Tavus conversation (video session).
-        
-        This starts the avatar rendering and returns a Daily.co room URL
-        that can be embedded in the frontend.
-        
-        Args:
-            persona_id: ID of the persona to use
-            replica_id: ID of the avatar replica (uses default if not specified)
-            conversation_name: Optional name for the conversation
-        
-        Returns:
-            Dict with:
-                - conversation_id: Unique ID for API calls
-                - conversation_url: Daily.co WebRTC room URL for embedding
-                - status: Current state of the conversation
-        """
-        session = await self._get_session()
-        
-        payload = {
-            "replica_id": replica_id or self.config.replica_id,
+        payload: Dict[str, Any] = {
             "persona_id": persona_id,
-            "conversation_name": conversation_name or f"Interview_{uuid.uuid4().hex[:8]}"
+            "conversation_name": conversation_name,
+            "audio_only": audio_only,
+            "test_mode": self.config.test_mode if test_mode is None else test_mode,
+            "require_auth": self.config.require_auth if require_auth is None else require_auth,
+            "max_participants": max_participants or self.config.max_participants,
         }
-        
-        try:
-            async with session.post(
-                f"{self.config.base_url}/conversations",
-                headers=self.headers,
-                json=payload
-            ) as response:
-                response.raise_for_status()
-                data = await response.json()
-                logger.info(
-                    f"Created Tavus conversation: {data.get('conversation_id')} "
-                    f"URL: {data.get('conversation_url')}"
-                )
-                return data
-                
-        except aiohttp.ClientError as e:
-            logger.error(f"Failed to create Tavus conversation: {e}")
-            raise
-    
-    async def send_audio(
-        self, 
-        conversation_id: str, 
-        audio_base64: str
-    ) -> Dict[str, Any]:
-        """
-        Send audio to the avatar for lip-sync (Echo Mode).
-        
-        This is used to make the avatar speak with Gemini's audio output.
-        The avatar will animate its lips to match the audio.
-        
-        Args:
-            conversation_id: Active conversation ID
-            audio_base64: Base64 encoded audio data (PCM or WAV)
-        
-        Returns:
-            Response from Tavus API
-        """
-        session = await self._get_session()
-        
-        payload = {
-            "audio": audio_base64
-        }
-        
-        try:
-            async with session.post(
-                f"{self.config.base_url}/conversations/{conversation_id}/speak",
-                headers=self.headers,
-                json=payload
-            ) as response:
-                response.raise_for_status()
-                data = await response.json()
-                return data
-                
-        except aiohttp.ClientError as e:
-            logger.error(f"Failed to send audio to Tavus: {e}")
-            raise
-    
-    async def end_conversation(self, conversation_id: str) -> Dict[str, Any]:
-        """
-        End an active Tavus conversation.
-        
-        This stops the avatar rendering and frees resources.
-        Should be called when the interview ends.
-        
-        Args:
-            conversation_id: Conversation to end
-        
-        Returns:
-            Final conversation status
-        """
-        session = await self._get_session()
-        
-        try:
-            async with session.delete(
-                f"{self.config.base_url}/conversations/{conversation_id}",
-                headers=self.headers
-            ) as response:
-                response.raise_for_status()
-                data = await response.json()
-                logger.info(f"Ended Tavus conversation: {conversation_id}")
-                return data
-                
-        except aiohttp.ClientError as e:
-            logger.error(f"Failed to end Tavus conversation: {e}")
-            raise
-    
-    async def get_conversation_status(
-        self, 
-        conversation_id: str
-    ) -> Dict[str, Any]:
-        """
-        Get the current status of a conversation.
-        
-        Args:
-            conversation_id: Conversation to check
-        
-        Returns:
-            Conversation details including status
-        """
-        session = await self._get_session()
-        
-        try:
-            async with session.get(
-                f"{self.config.base_url}/conversations/{conversation_id}",
-                headers=self.headers
-            ) as response:
-                response.raise_for_status()
-                return await response.json()
-                
-        except aiohttp.ClientError as e:
-            logger.error(f"Failed to get Tavus conversation status: {e}")
-            raise
-    
-    async def list_replicas(self) -> Dict[str, Any]:
-        """
-        List available avatar replicas.
-        
-        Useful for letting users choose an interviewer appearance
-        or for getting the default replica ID.
-        
-        Returns:
-            List of available replicas with their IDs and metadata
-        """
-        session = await self._get_session()
-        
-        try:
-            async with session.get(
-                f"{self.config.base_url}/replicas",
-                headers=self.headers
-            ) as response:
-                response.raise_for_status()
-                return await response.json()
-                
-        except aiohttp.ClientError as e:
-            logger.error(f"Failed to list Tavus replicas: {e}")
-            raise
+
+        if self.config.replica_id:
+            payload["replica_id"] = self.config.replica_id
+        if callback_url:
+            payload["callback_url"] = callback_url
+        elif self.config.callback_url:
+            payload["callback_url"] = self.config.callback_url
+        if conversational_context:
+            payload["conversational_context"] = conversational_context
+        if custom_greeting:
+            payload["custom_greeting"] = custom_greeting
+        if document_ids:
+            payload["document_ids"] = document_ids
+
+        return self._request("POST", "/conversations", payload=payload)
+
+    def get_conversation(self, conversation_id: str, *, verbose: bool = False) -> Dict[str, Any]:
+        return self._request(
+            "GET",
+            f"/conversations/{conversation_id}",
+            query={"verbose": "true" if verbose else None},
+        )
+
+    def end_conversation(self, conversation_id: str) -> Dict[str, Any]:
+        return self._request("POST", f"/conversations/{conversation_id}/end")
+
+    def list_replicas(self) -> Dict[str, Any]:
+        return self._request("GET", "/replicas")
 
 
-# Singleton instance for easy import
 _client: Optional[TavusClient] = None
 
 
 def get_tavus_client() -> TavusClient:
-    """Get the singleton Tavus client instance."""
+    """Return the shared Tavus client instance for the app process."""
     global _client
     if _client is None:
         _client = TavusClient()

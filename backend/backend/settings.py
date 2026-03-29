@@ -29,6 +29,14 @@ SECRET_KEY = 'django-insecure-++q+!-b5r!^#u9n&#p8(#)%uzf=r@7coa*j9n=)_*v5-n)a61#
 
 GEMINI_API_KEY = os.getenv('GEMINI_API_KEY')
 YOUTUBE_API_KEY = os.getenv('YOUTUBE_API_KEY')
+TAVUS_API_KEY = os.getenv('TAVUS_API_KEY')
+TAVUS_REPLICA_ID = os.getenv('TAVUS_REPLICA_ID')
+TAVUS_PERSONA_ID = os.getenv('TAVUS_PERSONA_ID')
+TAVUS_CALLBACK_URL = os.getenv('TAVUS_CALLBACK_URL')
+TAVUS_CALLBACK_SECRET = os.getenv('TAVUS_CALLBACK_SECRET')
+TAVUS_TEST_MODE = os.getenv('TAVUS_TEST_MODE', '').lower() in {'1', 'true', 'yes', 'on'}
+TAVUS_REQUIRE_AUTH = os.getenv('TAVUS_REQUIRE_AUTH', '').lower() in {'1', 'true', 'yes', 'on'}
+TAVUS_TIMEOUT_SECONDS = int(os.getenv('TAVUS_TIMEOUT_SECONDS', '30'))
 
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = True
@@ -39,7 +47,6 @@ ALLOWED_HOSTS = []
 # Application definition
 
 INSTALLED_APPS = [
-    'daphne',
     'django.contrib.admin',
     'django.contrib.auth',
     'django.contrib.contenttypes',

@@ -22,6 +22,13 @@ import {
 import { toast } from 'sonner';
 import api from '../api/api';
 
+function formatScheduledSession(sessionDate) {
+    if (!sessionDate) {
+        return 'Schedule pending';
+    }
+    return new Date(sessionDate).toLocaleString();
+}
+
 export default function MentorDashboard() {
     const [activeTab, setActiveTab] = useState('overview');
 
@@ -76,7 +83,7 @@ export default function MentorDashboard() {
                     id: b.id,
                     student: b.learnerName || "Unknown Student",
                     topic: b.topic,
-                    time: new Date(b.created_at).toLocaleString(),
+                    time: formatScheduledSession(b.scheduledStart || b.created_at),
                     status: b.status.toLowerCase(),
                     amount: `₹${b.amountPaid}`
                 }));

@@ -134,7 +134,7 @@ class RoadmapListCreateView(generics.ListCreateAPIView):
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
-        return Roadmap.objects.filter(user=self.request.user)
+        return Roadmap.objects.filter(user=self.request.user).select_related('course').prefetch_related('course__chapters__concepts')
 
     def perform_create(self, serializer):
         serializer.save(user=self.request.user)
@@ -145,7 +145,7 @@ class RoadmapDetailView(generics.RetrieveUpdateDestroyAPIView):
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
-        return Roadmap.objects.filter(user=self.request.user)
+        return Roadmap.objects.filter(user=self.request.user).select_related('course').prefetch_related('course__chapters__concepts')
 
 
 @api_view(['POST'])
@@ -207,7 +207,7 @@ def mark_concept_complete(request, concept_id):
             # Update Streak
             today = timezone.now().date()
             if user_stats.last_activity_date != today:
-                one_day_ago = today - timezone.timedelta(days=1)
+                one_day_ago = today - timedelta(days=1)
                 
                 if user_stats.last_activity_date == one_day_ago:
                     user_stats.current_streak += 1
@@ -628,7 +628,7 @@ class ActivityLogView(generics.ListAPIView):
 
     def get(self, request):
         today = timezone.now().date()
-        start_date = today - timezone.timedelta(days=365)
+        start_date = today - timedelta(days=365)
         
         # intricate query to group by date
         # For SQLite/Django simplicity, we can just fetch all completed items in range and process in python
@@ -948,7 +948,7 @@ class BookingListView(generics.ListAPIView):
     permission_classes = [IsAuthenticated]
     
     def get_queryset(self):
-        return Booking.objects.filter(learner=self.request.user).order_by('-created_at')
+        return Booking.objects.filter(learner=self.request.user).select_related('mentor__user', 'slot').order_by('-created_at')
 
 class MentorDashboardBookingListView(generics.ListAPIView):
     """
@@ -961,7 +961,7 @@ class MentorDashboardBookingListView(generics.ListAPIView):
         # Assuming user has a mentor profile
         if not hasattr(self.request.user, 'mentor_profile'):
             return Booking.objects.none()
-        return Booking.objects.filter(mentor=self.request.user.mentor_profile).order_by('-created_at')
+        return Booking.objects.filter(mentor=self.request.user.mentor_profile).select_related('learner', 'slot').order_by('-created_at')
 
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
@@ -978,14 +978,16 @@ def update_booking_status(request, booking_id):
         if action == 'accept':
             booking.status = 'CONFIRMED'
             # Generate Meeting Link
-            sanitized_topic = booking.topic.replace(" ", "-") if booking.topic else "Session"
-            booking.meeting_link = f"https://meet.jit.si/SkillMeter-{booking.id}-{sanitized_topic}"
+            booking.meeting_link = f"https://meet.jit.si/SkillMeter-{booking.id}"
             booking.save()
             return Response({'status': 'Booking Confirmed', 'meeting_link': booking.meeting_link})
             
         elif action == 'decline':
             booking.status = 'CANCELLED'
             booking.save()
+            if booking.slot and booking.slot.is_booked:
+                booking.slot.is_booked = False
+                booking.slot.save(update_fields=['is_booked'])
             return Response({'status': 'Booking Declined'})
             
         return Response({'error': 'Invalid action'}, status=400)

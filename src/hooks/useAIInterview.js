@@ -1,270 +1,213 @@
-
-import { useState, useRef, useCallback, useEffect } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import api from '../api/api';
 
-/**
- * Hook for AI Interview with Gemini Live + Tavus
- * DIRECT PORT from working GeminiLiveLab.jsx with minor adaptations for Hook usage.
- */
+const POLL_INTERVAL_MS = 2000;
+const REPORT_TIMEOUT_MS = 45000;
+
 export const useAIInterview = () => {
-    const [isConnected, setIsConnected] = useState(false);
-    const [isRecording, setIsRecording] = useState(false);
-    const [status, setStatus] = useState('Disconnected');
-    const [avatarUrl, setAvatarUrl] = useState(null);
-    const [avatarStatus, setAvatarStatus] = useState('unavailable');
-    const [error, setError] = useState(null);
     const [sessionId, setSessionId] = useState(null);
+    const [conversationUrl, setConversationUrl] = useState(null);
+    const [status, setStatus] = useState('idle');
+    const [error, setError] = useState(null);
+    const [report, setReport] = useState(null);
+    const [transcript, setTranscript] = useState([]);
+    const [isStarting, setIsStarting] = useState(false);
+    const [isEnding, setIsEnding] = useState(false);
 
-    const wsRef = useRef(null);
-    const mediaRecorderRef = useRef(null);
-    const audioContextRef = useRef(null);
-    const streamRef = useRef(null);
+    const pollTimeoutRef = useRef(null);
 
-    // Play audio response using Web Audio API (PCM requires this)
-    const playAudio = useCallback(async (base64Audio, sampleRate = 24000) => {
-        try {
-            // Initialize AudioContext if not already done
-            if (!audioContextRef.current) {
-                audioContextRef.current = new (window.AudioContext || window.webkitAudioContext)({
-                    sampleRate: sampleRate
-                });
-            }
-
-            const audioContext = audioContextRef.current;
-
-            // Resume context if suspended (autoplay policy)
-            if (audioContext.state === 'suspended') {
-                await audioContext.resume();
-            }
-
-            // Decode base64 to bytes
-            const audioData = atob(base64Audio);
-            const arrayBuffer = new ArrayBuffer(audioData.length);
-            const view = new Uint8Array(arrayBuffer);
-            for (let i = 0; i < audioData.length; i++) {
-                view[i] = audioData.charCodeAt(i);
-            }
-
-            // Convert PCM bytes to Float32 samples
-            // Gemini sends 16-bit PCM at 24kHz
-            const int16Array = new Int16Array(arrayBuffer);
-            const float32Array = new Float32Array(int16Array.length);
-            for (let i = 0; i < int16Array.length; i++) {
-                float32Array[i] = int16Array[i] / 32768.0; // Normalize to [-1, 1]
-            }
-
-            // Create audio buffer
-            const audioBuffer = audioContext.createBuffer(1, float32Array.length, sampleRate);
-            audioBuffer.getChannelData(0).set(float32Array);
-
-            // Play the buffer
-            const source = audioContext.createBufferSource();
-            source.buffer = audioBuffer;
-            source.connect(audioContext.destination);
-            source.start();
-
-            console.log(`Playing AI response (${float32Array.length} samples)`);
-
-        } catch (error) {
-            console.error('Audio playback error:', error);
-            setError(`Audio decode error: ${error.message}`);
+    const clearPendingPoll = useCallback(() => {
+        if (pollTimeoutRef.current) {
+            window.clearTimeout(pollTimeoutRef.current);
+            pollTimeoutRef.current = null;
         }
     }, []);
 
-    // Connect WebSocket
-    const connectWebSocket = useCallback((session_id) => {
-        // Dynamic WebSocket URL
-        const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-        const host = import.meta.env.DEV ? 'localhost:8001' : window.location.host;
-        const wsUrl = `${protocol}//${host}/ws/interview/${session_id}/stream/`;
+    const applySessionPayload = useCallback((payload) => {
+        if (!payload) {
+            return;
+        }
 
-        console.log('Connecting to WebSocket:', wsUrl);
+        if (payload.session_id) {
+            setSessionId(payload.session_id);
+        }
 
-        const ws = new WebSocket(wsUrl);
+        setConversationUrl(payload.embed_url || payload.conversation_url || null);
+        setStatus(payload.status || 'idle');
+        setError(payload.last_error || null);
 
-        ws.onopen = () => {
-            console.log('WebSocket connected');
-            setIsConnected(true);
-            setStatus('Connected');
-        };
+        if (payload.report_ready && payload.report) {
+            setReport(payload.report);
+        }
+    }, []);
 
-        ws.onmessage = (event) => {
+    const fetchTranscript = useCallback(async (targetSessionId = sessionId) => {
+        if (!targetSessionId) {
+            return [];
+        }
+
+        const response = await api.get(`/interview/${targetSessionId}/transcript/`);
+        setTranscript(response.data.entries || []);
+        if (response.data.report) {
+            setReport(response.data.report);
+        }
+        return response.data.entries || [];
+    }, [sessionId]);
+
+    const refreshSession = useCallback(async (targetSessionId = sessionId) => {
+        if (!targetSessionId) {
+            return null;
+        }
+
+        const response = await api.get(`/interview/${targetSessionId}/status/`);
+        applySessionPayload(response.data);
+
+        if (response.data.transcript_ready) {
             try {
-                const data = JSON.parse(event.data);
-
-                if (data.type === 'audio') {
-                    console.log(`🔊 Received audio chunk (${data.audio.length} chars)`);
-                    playAudio(data.audio, data.sample_rate || 24000);
-                } else if (data.type === 'avatar') {
-                    setAvatarUrl(data.url);
-                    setAvatarStatus(data.status);
-                    console.log('Avatar status:', data.status);
-                } else if (data.type === 'transcript') {
-                    console.log(`AI Transcript: ${data.text}`);
-                } else if (data.type === 'error') {
-                    console.error('Server error:', data.error);
-                    setError(data.error);
-                }
-            } catch (e) {
-                console.error('Message parse error:', e);
+                await fetchTranscript(targetSessionId);
+            } catch (transcriptError) {
+                console.error('Transcript refresh failed:', transcriptError);
             }
-        };
+        }
 
-        ws.onerror = (error) => {
-            console.error('WebSocket error:', error);
-            setError('Connection error');
-            setStatus('Error');
-        };
+        return response.data;
+    }, [applySessionPayload, fetchTranscript, sessionId]);
 
-        ws.onclose = () => {
-            console.log('WebSocket disconnected');
-            setIsConnected(false);
-            setStatus('Disconnected');
-        };
+    const waitForReport = useCallback(async (targetSessionId) => {
+        const deadline = Date.now() + REPORT_TIMEOUT_MS;
+        let latestPayload = null;
 
-        wsRef.current = ws;
-    }, [playAudio]);
+        while (Date.now() < deadline) {
+            latestPayload = await refreshSession(targetSessionId);
+            if (latestPayload?.report_ready && latestPayload?.status === 'completed') {
+                return latestPayload;
+            }
 
-    // Start Session (replaces internal connect logic of Lab)
-    const startAISession = useCallback(async (formData) => {
+            await new Promise((resolve) => {
+                pollTimeoutRef.current = window.setTimeout(resolve, POLL_INTERVAL_MS);
+            });
+        }
+
+        return latestPayload;
+    }, [refreshSession]);
+
+    const startAISession = useCallback(async ({
+        topic,
+        level,
+        resume,
+        durationMinutes,
+        audioOnly = false,
+    }) => {
+        clearPendingPoll();
+        setIsStarting(true);
+        setError(null);
+        setReport(null);
+        setTranscript([]);
+        setStatus('starting');
+
         try {
-            setStatus('Connecting...');
-            setError(null);
+            const formData = new FormData();
+            formData.append('skill_topic', topic);
+            formData.append('level', level);
+            formData.append('audio_only', String(audioOnly));
 
-            // Note: GeminLiveLab uses fetch/JSON. MentorConnect uses formData.
-            // We keep api.post but ensure backend handles verify (it does).
-            const response = await api.post('/interview/start/', formData, {
-                headers: {
-                    'Content-Type': 'multipart/form-data',
-                }
-            });
-
-            console.log('Session created:', response.data);
-            setSessionId(response.data.session_id);
-            setAvatarUrl(response.data.conversation_url);
-
-            if (response.data.conversation_url) {
-                setAvatarStatus('ready');
+            if (durationMinutes) {
+                formData.append('duration_minutes', String(durationMinutes));
             }
 
-            // Connect WebSocket
-            connectWebSocket(response.data.session_id);
+            if (resume) {
+                formData.append('cv_file', resume);
+            }
 
-        } catch (err) {
-            console.error('Failed to start session:', err);
-            setError(err.response?.data?.error || err.message);
-            setStatus('Error');
-            throw err; // Re-throw for UI handling
+            const response = await api.post('/interview/start/', formData);
+            applySessionPayload(response.data);
+            return response.data;
+        } catch (requestError) {
+            const nextError = requestError.response?.data?.error || requestError.message || 'Unable to start interview';
+            setError(nextError);
+            setStatus('error');
+            throw requestError;
+        } finally {
+            setIsStarting(false);
         }
-    }, [connectWebSocket]);
+    }, [applySessionPayload, clearPendingPoll]);
 
-    // Start Recording
-    const startRecording = useCallback(async () => {
+    const endAISession = useCallback(async ({
+        awaitReport = true,
+        fetchFinalArtifacts = true,
+    } = {}) => {
+        if (!sessionId) {
+            return null;
+        }
+
+        clearPendingPoll();
+        setIsEnding(true);
+        setError(null);
+
         try {
-            // Resume audio context on user interaction (Critical fix)
-            if (audioContextRef.current?.state === 'suspended') {
-                await audioContextRef.current.resume();
+            const response = await api.post(`/interview/${sessionId}/end/`, {
+                await_report: awaitReport,
+            });
+            applySessionPayload(response.data);
+
+            let finalPayload = response.data;
+            if (
+                awaitReport &&
+                (response.status === 202 || response.data?.status === 'processing') &&
+                !response.data?.report_ready
+            ) {
+                finalPayload = await waitForReport(sessionId) || response.data;
             }
 
-            const stream = await navigator.mediaDevices.getUserMedia({
-                audio: {
-                    sampleRate: 16000,
-                    channelCount: 1,
-                    echoCancellation: true,
-                    noiseSuppression: true
+            if (fetchFinalArtifacts && (finalPayload?.transcript_ready || finalPayload?.report_ready)) {
+                try {
+                    await fetchTranscript(sessionId);
+                } catch (transcriptError) {
+                    console.error('Failed to fetch final transcript:', transcriptError);
                 }
-            });
+            }
 
-            streamRef.current = stream;
-            console.log('Microphone access granted');
-
-            // Create MediaRecorder with SAME settings as GeminiLiveLab
-            const mediaRecorder = new MediaRecorder(stream, {
-                mimeType: 'audio/webm;codecs=opus'
-            });
-
-            mediaRecorder.ondataavailable = (event) => {
-                if (event.data.size > 0 && wsRef.current?.readyState === WebSocket.OPEN) {
-                    const reader = new FileReader();
-                    reader.onloadend = () => {
-                        const base64Audio = reader.result.split(',')[1];
-                        wsRef.current.send(JSON.stringify({
-                            type: 'audio',
-                            audio: base64Audio
-                        }));
-                        // console.log('Sent audio chunk');
-                    };
-                    reader.readAsDataURL(event.data);
-                }
-            };
-
-            mediaRecorder.start(250); // Same interval as Lab
-            mediaRecorderRef.current = mediaRecorder;
-            setIsRecording(true);
-            console.log('Recording started');
-
-        } catch (err) {
-            console.error('Microphone error:', err);
-            setError('Microphone access denied');
+            return finalPayload;
+        } catch (requestError) {
+            const nextError = requestError.response?.data?.error || requestError.message || 'Unable to end interview';
+            setError(nextError);
+            setStatus('error');
+            throw requestError;
+        } finally {
+            setIsEnding(false);
         }
-    }, []);
+    }, [applySessionPayload, clearPendingPoll, fetchTranscript, sessionId, waitForReport]);
 
-    // Stop Recording
-    const stopRecording = useCallback(() => {
-        if (mediaRecorderRef.current) {
-            mediaRecorderRef.current.stop();
-            mediaRecorderRef.current = null;
-        }
+    const resetSession = useCallback(() => {
+        clearPendingPoll();
+        setSessionId(null);
+        setConversationUrl(null);
+        setStatus('idle');
+        setError(null);
+        setReport(null);
+        setTranscript([]);
+        setIsStarting(false);
+        setIsEnding(false);
+    }, [clearPendingPoll]);
 
-        // Send end of turn signal (Both variants)
-        if (wsRef.current?.readyState === WebSocket.OPEN) {
-            console.log('Sending end_turn signal');
-            wsRef.current.send(JSON.stringify({ type: 'end_of_turn' }));
-            wsRef.current.send(JSON.stringify({ type: 'end_turn' })); // redundancy
-        }
-
-        setIsRecording(false);
-    }, []);
-
-    // Disconnect
-    const disconnectSession = useCallback(() => {
-        if (wsRef.current) {
-            wsRef.current.close();
-            wsRef.current = null;
-        }
-        if (streamRef.current) {
-            streamRef.current.getTracks().forEach(track => track.stop());
-            streamRef.current = null;
-        }
-        setIsConnected(false);
-        setIsRecording(false);
-        setStatus('Disconnected');
-        setAvatarUrl(null);
-        setAvatarStatus('unavailable');
-    }, []);
-
-    // Cleanup
     useEffect(() => {
         return () => {
-            disconnectSession();
-            if (audioContextRef.current) {
-                audioContextRef.current.close().catch(e => console.error(e));
-                audioContextRef.current = null;
-            }
+            clearPendingPoll();
         };
-    }, [disconnectSession]);
+    }, [clearPendingPoll]);
 
     return {
-        isConnected,
-        isRecording,
+        sessionId,
+        conversationUrl,
         status,
-        avatarUrl,
-        avatarStatus,
         error,
+        report,
+        transcript,
+        isStarting,
+        isEnding,
         startAISession,
-        startRecording,
-        stopRecording,
-        disconnectSession,
-        sessionId
+        endAISession,
+        refreshSession,
+        resetSession,
     };
 };

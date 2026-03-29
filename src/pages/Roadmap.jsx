@@ -24,7 +24,7 @@ export default function Roadmap() {
     setIsGenerating(true);
     try {
       // Call backend API which generates PDF and sends email notification
-      const response = await authFetch(`http://localhost:8001/api/roadmaps/${currentRoadmap.id}/certificate/`);
+      const response = await authFetch(`http://127.0.0.1:8001/api/roadmaps/${currentRoadmap.id}/certificate/`);
 
       if (response.ok) {
         // Download the PDF blob
@@ -150,3 +150,4 @@ export default function Roadmap() {
     </div>
   </DashboardLayout>);
 }
+

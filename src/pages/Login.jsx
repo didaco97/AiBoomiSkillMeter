@@ -133,7 +133,7 @@ export default function Login() {
               className="w-full h-auto block"
               style={{ filter: 'contrast(1.05) brightness(1.08) saturate(0.95)' }}
             >
-              <source src="/loginAnimation.mp4" type="video/mp4" />
+              <source src="/Animation_Request_and_Generation.mp4" type="video/mp4" />
             </video>
           </motion.div>
         </div>

@@ -109,6 +109,27 @@ const TRENDING_ARTICLES = [
     { title: "Rust vs Go: The Final War", date: "Oct 05", tag: "Dev" },
 ];
 
+function formatSessionDate(sessionDate) {
+    if (!sessionDate) {
+        return 'Date TBD';
+    }
+    return new Date(sessionDate).toLocaleDateString();
+}
+
+function formatSessionTime(sessionDate) {
+    if (!sessionDate) {
+        return 'Time TBD';
+    }
+    return new Date(sessionDate).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+
+function formatSessionDateTime(sessionDate) {
+    if (!sessionDate) {
+        return 'Schedule pending';
+    }
+    return new Date(sessionDate).toLocaleString();
+}
+
 export default function MentorConnect() {
     const navigate = useNavigate();
     const [activeTab, setActiveTab] = useState('find-mentors');
@@ -158,13 +179,14 @@ export default function MentorConnect() {
                     rating: m.averageRating || 5.0,
                     reviews: 0,
                     price: `₹${m.hourlyRate}/min`,
-                    availability: 'Flexible',
+                    availability: m.availability || {},
                     color: 'bg-[#4ecdc4]',
                     linkedin: '#'
                 }));
                 setMentors(mapped);
             } catch (err) {
                 console.error("Failed to fetch mentors", err);
+                setMentors(MENTORS);
                 toast.error("Could not load mentors.");
             } finally {
                 setLoading(false);
@@ -186,6 +208,7 @@ export default function MentorConnect() {
                     mentor_name: b.mentorName || "Unknown Mentor",
                     topic: b.topic,
                     created_at: b.created_at,
+                    scheduled_at: b.scheduledStart || b.created_at,
                     status: b.status,
                     meeting_link: b.meetingLink
                 }));
@@ -213,18 +236,19 @@ export default function MentorConnect() {
     // Filter Mentors
     const filteredMentors = mentors.filter(m =>
         m.name.toLowerCase().includes(filter.toLowerCase()) ||
+        m.company.toLowerCase().includes(filter.toLowerCase()) ||
         m.skills.some(s => s.toLowerCase().includes(filter.toLowerCase()))
     );
 
     const startInterview = () => {
-        if (!selectedTopic) {
+        if (!selectedTopic.trim()) {
             toast.error("Please enter a topic first.");
             return;
         }
 
         navigate('/interview-room', {
             state: {
-                topic: selectedTopic,
+                topic: selectedTopic.trim(),
                 level: experienceLevel,
                 resume: resumeFile
             }
@@ -263,7 +287,7 @@ export default function MentorConnect() {
                     </div>
                     <div className="flex gap-2">
                         <Badge variant="outline" className="rounded-none border-2 border-black px-3 py-1 font-bold bg-white text-black shadow-[4px_4px_0px_0px_#ff00ff]">
-                            {MENTORS.length} Mentors Online
+                            {mentors.length} Mentors Online
                         </Badge>
                     </div>
                 </div>
@@ -453,8 +477,8 @@ export default function MentorConnect() {
                                                         <h3 className="text-3xl font-black uppercase text-black">{mySessions[0].topic}</h3>
                                                         <p className="text-lg font-bold text-gray-800">with {mySessions[0].mentor_name}</p>
                                                         <div className="flex items-center justify-center md:justify-start gap-4 text-sm font-bold mt-2">
-                                                            <span className="flex items-center gap-1 bg-white px-2 border border-black"><Calendar className="h-4 w-4" /> {new Date(mySessions[0].created_at).toLocaleDateString()}</span>
-                                                            <span className="flex items-center gap-1 bg-white px-2 border border-black"><Clock className="h-4 w-4" /> {new Date(mySessions[0].created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                                                            <span className="flex items-center gap-1 bg-white px-2 border border-black"><Calendar className="h-4 w-4" /> {formatSessionDate(mySessions[0].scheduled_at)}</span>
+                                                            <span className="flex items-center gap-1 bg-white px-2 border border-black"><Clock className="h-4 w-4" /> {formatSessionTime(mySessions[0].scheduled_at)}</span>
                                                         </div>
                                                     </div>
                                                     <Button disabled className="rounded-none h-14 px-8 border-2 border-black bg-gray-300 text-gray-500 font-black uppercase tracking-wider text-xl cursor-not-allowed opacity-50">
@@ -481,7 +505,7 @@ export default function MentorConnect() {
                                                             </div>
                                                             <div className="flex-1 text-center md:text-left">
                                                                 <h4 className="font-bold text-lg">{session.topic}</h4>
-                                                                <p className="text-sm font-medium text-gray-500">with {session.mentor_name} • {new Date(session.created_at).toLocaleString()}</p>
+                                                                <p className="text-sm font-medium text-gray-500">with {session.mentor_name} • {formatSessionDateTime(session.scheduled_at)}</p>
                                                             </div>
                                                             <div className="flex items-center gap-3 w-full md:w-auto justify-center">
                                                                 <Badge variant="outline" className={`rounded-none border-black uppercase ${session.status === 'CONFIRMED' ? 'bg-green-300 text-black' :
@@ -565,7 +589,7 @@ export default function MentorConnect() {
                                                     onClick={() => fileInputRef.current?.click()}
                                                 >
                                                     <div className="bg-black text-white h-full px-6 flex items-center justify-center font-black uppercase text-sm tracking-wider shrink-0">
-                                                        Upload PDF
+                                                        Upload Resume
                                                     </div>
                                                     <div className="flex-1 px-4 font-bold uppercase text-sm truncate text-gray-500">
                                                         {resumeFile ? <span className="text-black">{resumeFile.name}</span> : "No file chosen"}
@@ -575,7 +599,7 @@ export default function MentorConnect() {
                                                         ref={fileInputRef}
                                                         onChange={handleFileChange}
                                                         className="hidden"
-                                                        accept=".pdf,.doc,.docx"
+                                                        accept=".pdf,.docx,.txt"
                                                     />
                                                 </div>
                                             </div>

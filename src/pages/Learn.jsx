@@ -48,7 +48,7 @@ export default function Learn() {
   const navigate = useNavigate();
   const { toast } = useToast();
 
-  const API_URL = 'http://localhost:8001/api';
+  const API_URL = 'http://127.0.0.1:8001/api';
 
   // Generate notes on-demand when Notes tab is clicked
   const handleGenerateNotes = async (conceptId) => {
@@ -123,8 +123,10 @@ export default function Learn() {
   // const assessment = mockAssessments.find(a => a.conceptId === currentConcept?.id); // Removed
   const handleComplete = async () => {
     if (currentConcept) {
-      await markConceptComplete(currentConcept.id);
-      toast({ title: 'Concept completed! 🎉', description: 'Loading next module...' });
+      if (!currentConcept.completed) {
+        await markConceptComplete(currentConcept.id);
+        toast({ title: 'Concept completed! 🎉', description: 'Loading next module...' });
+      }
 
       // Clear current session state
       setNotes(null);
@@ -132,6 +134,7 @@ export default function Learn() {
       setAssessmentAnswers({});
       setShowResults(false);
       setCurrentTab('video');
+      window.scrollTo(0, 0);
 
       // Calculate next concept/chapter indices
       const currentChapterIdx = currentRoadmap.currentChapter || 0;
@@ -338,12 +341,12 @@ export default function Learn() {
         </Button>
         <Button
           onClick={handleComplete}
-          disabled={currentConcept.completed}
           className="rounded-none border-2 border-black shadow-[4px_4px_0px_0px_#000] hover:shadow-none hover:translate-x-[4px] hover:translate-y-[4px] transition-all bg-black text-white hover:bg-black/90"
         >
-          {currentConcept.completed ? 'Completed' : 'Mark as Complete'} <CheckCircle2 className="ml-2 h-4 w-4" />
+          {currentConcept.completed ? 'Next Lesson' : 'Mark as Complete'} <CheckCircle2 className="ml-2 h-4 w-4" />
         </Button>
       </div>
     </div >
   </DashboardLayout >);
 }
+

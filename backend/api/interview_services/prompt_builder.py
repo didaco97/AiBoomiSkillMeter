@@ -1,13 +1,5 @@
 """
-Interview Prompt Builder
-
-Constructs system prompts for Gemini based on:
-- Interview topic/skill
-- Difficulty level
-- Candidate's CV (if provided)
-
-The prompt instructs Gemini on how to conduct the interview,
-what questions to ask, and how to adapt to the candidate's responses.
+Interview prompt helpers for the Tavus-backed AI interview flow.
 """
 
 from typing import Optional
@@ -29,7 +21,7 @@ def build_interview_prompt(
         duration_minutes: Target interview duration
     
     Returns:
-        Complete system prompt for Gemini
+        Complete system prompt for the Tavus persona
     """
     
     # Build CV section
@@ -76,6 +68,33 @@ TIMING:
 
 Begin the interview now with your greeting and first question.
 """
+
+
+def build_conversational_context(
+    skill_topic: str,
+    level: str = "intermediate",
+    cv_text: str = "",
+) -> str:
+    """
+    Build concise session-specific context appended at conversation creation time.
+
+    This is especially useful when reusing a shared Tavus persona across many
+    SkillMeter interview sessions.
+    """
+
+    context_lines = [
+        f"Interview topic: {skill_topic}",
+        f"Candidate level: {level}",
+        "Goal: run a realistic mock interview, ask one question at a time, and end with actionable follow-ups.",
+    ]
+
+    if cv_text:
+        context_lines.append("Candidate resume summary:")
+        context_lines.append(cv_text)
+    else:
+        context_lines.append("No resume was provided, so assess through questions and follow-up examples.")
+
+    return "\n".join(context_lines)
 
 
 def _build_cv_section(skill_topic: str, cv_text: str) -> str:

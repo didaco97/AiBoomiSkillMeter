@@ -13,7 +13,7 @@ export function ContributionGraph() {
     useEffect(() => {
         const fetchActivity = async () => {
             try {
-                const res = await authFetch('http://localhost:8001/api/activity/');
+                const res = await authFetch('http://127.0.0.1:8001/api/activity/');
                 if (res.ok) {
                     const data = await res.json();
                     console.log('[ContributionGraph] Activity data received:', data);
@@ -207,3 +207,4 @@ export function ContributionGraph() {
         </Card>
     );
 }
+

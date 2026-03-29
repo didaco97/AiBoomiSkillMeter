@@ -21,10 +21,10 @@ from .views import (
 # AI Interview routes
 from .interview_routes import (
     start_interview,
-    upload_cv,
     end_interview,
     get_session_status,
     get_transcript,
+    tavus_callback,
 )
 
 urlpatterns = [
@@ -94,8 +94,8 @@ urlpatterns = [
     
     # AI Interview Endpoints
     path('interview/start/', start_interview, name='interview_start'),
-    path('interview/<str:session_id>/upload-cv/', upload_cv, name='interview_upload_cv'),
     path('interview/<str:session_id>/end/', end_interview, name='interview_end'),
     path('interview/<str:session_id>/status/', get_session_status, name='interview_status'),
     path('interview/<str:session_id>/transcript/', get_transcript, name='interview_transcript'),
+    path('interview/callbacks/tavus/', tavus_callback, name='interview_tavus_callback'),
 ]

@@ -1,191 +1,514 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useEffect, useMemo } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Card } from '@/components/ui/card';
+import { ArrowLeft, BrainCircuit, CheckCircle2, FileText, Loader2, Sparkles, TimerReset, Trophy, Video } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { Loader2, Mic, MicOff, Video, Smartphone, ArrowLeft, CheckCircle2 } from 'lucide-react';
+import { Card } from '@/components/ui/card';
 import { toast } from 'sonner';
 import { useAIInterview } from '@/hooks/useAIInterview';
-import { AnimatePresence, motion } from 'framer-motion';
+
+const levelMap = {
+    junior: 'beginner',
+    mid: 'intermediate',
+    senior: 'advanced',
+};
+
+const prettyLevelMap = {
+    junior: 'Junior',
+    mid: 'Mid-Level',
+    senior: 'Senior',
+    beginner: 'Beginner',
+    intermediate: 'Intermediate',
+    advanced: 'Advanced',
+};
+
+const statusStyles = {
+    idle: 'bg-gray-800 text-gray-200',
+    starting: 'bg-yellow-300 text-black',
+    ready: 'bg-[#adfa1d] text-black',
+    in_progress: 'bg-[#adfa1d] text-black',
+    processing: 'bg-orange-300 text-black',
+    completed: 'bg-green-500 text-white',
+    error: 'bg-red-500 text-white',
+};
+
+const statusLabels = {
+    idle: 'Idle',
+    starting: 'Creating Room',
+    ready: 'Ready',
+    in_progress: 'Live',
+    processing: 'Finalizing Report',
+    completed: 'Completed',
+    error: 'Error',
+};
+
+const TranscriptPreview = ({ transcript }) => {
+    if (!transcript.length) {
+        return (
+            <div className="border-2 border-dashed border-gray-300 bg-gray-50 p-4 text-sm font-bold text-gray-500">
+                Transcript is still syncing from Tavus.
+            </div>
+        );
+    }
+
+    return (
+        <div className="max-h-80 space-y-3 overflow-y-auto pr-2">
+            {transcript.map((entry) => (
+                <div
+                    key={`${entry.sequence}-${entry.timestamp}`}
+                    className={`border-2 border-black p-3 shadow-[3px_3px_0px_0px_#000] ${
+                        entry.speaker === 'ai' ? 'bg-yellow-100' : 'bg-white'
+                    }`}
+                >
+                    <div className="mb-1 text-xs font-black uppercase tracking-widest text-gray-500">
+                        {entry.speaker === 'ai' ? 'Interviewer' : 'You'}
+                    </div>
+                    <p className="text-sm font-bold leading-relaxed text-black">{entry.text}</p>
+                </div>
+            ))}
+        </div>
+    );
+};
+
+const ReportSection = ({ report, transcript, onBack, onRetry }) => (
+    <div className="min-h-screen bg-[#f4f0e8] px-4 py-6 text-black md:px-8">
+        <div className="mx-auto max-w-6xl space-y-6">
+            <div className="flex flex-col gap-4 border-b-4 border-black pb-4 md:flex-row md:items-end md:justify-between">
+                <div>
+                    <div className="mb-3 inline-flex items-center gap-2 border-2 border-black bg-[#adfa1d] px-3 py-1 text-xs font-black uppercase tracking-widest shadow-[4px_4px_0px_0px_#000]">
+                        <Trophy className="h-4 w-4" />
+                        Interview Report
+                    </div>
+                    <h1 className="text-4xl font-black uppercase tracking-tight md:text-5xl">
+                        Session Complete
+                    </h1>
+                    <p className="mt-2 max-w-2xl text-sm font-bold text-gray-700 md:text-base">
+                        Tavus finished the interview and SkillMeter turned the transcript into a structured review.
+                    </p>
+                </div>
+                <div className="border-2 border-black bg-white px-6 py-4 shadow-[6px_6px_0px_0px_#000]">
+                    <div className="text-xs font-black uppercase tracking-widest text-gray-500">Overall Score</div>
+                    <div className="text-5xl font-black">{report?.overall_score ?? '-'}/10</div>
+                </div>
+            </div>
+
+            <div className="grid gap-6 lg:grid-cols-[1.2fr_0.8fr]">
+                <Card className="rounded-none border-2 border-black bg-white p-6 shadow-[8px_8px_0px_0px_#000]">
+                    <div className="mb-4 flex items-center gap-2 text-sm font-black uppercase tracking-widest text-gray-500">
+                        <BrainCircuit className="h-4 w-4" />
+                        Summary
+                    </div>
+                    <p className="mb-6 text-base font-bold leading-7 text-black">
+                        {report?.performance_summary}
+                    </p>
+
+                    <div className="grid gap-4 md:grid-cols-3">
+                        <div className="border-2 border-black bg-[#fff2cc] p-4 shadow-[4px_4px_0px_0px_#000]">
+                            <div className="text-xs font-black uppercase tracking-widest text-gray-500">Topic Knowledge</div>
+                            <div className="mt-2 text-3xl font-black">{report?.topic_knowledge_score}/10</div>
+                        </div>
+                        <div className="border-2 border-black bg-[#d9f99d] p-4 shadow-[4px_4px_0px_0px_#000]">
+                            <div className="text-xs font-black uppercase tracking-widest text-gray-500">Communication</div>
+                            <div className="mt-2 text-3xl font-black">{report?.communication_score}/10</div>
+                        </div>
+                        <div className="border-2 border-black bg-[#fed7aa] p-4 shadow-[4px_4px_0px_0px_#000]">
+                            <div className="text-xs font-black uppercase tracking-widest text-gray-500">Problem Solving</div>
+                            <div className="mt-2 text-3xl font-black">{report?.problem_solving_score}/10</div>
+                        </div>
+                    </div>
+
+                    <div className="mt-6 grid gap-6 md:grid-cols-2">
+                        <div>
+                            <div className="mb-3 text-sm font-black uppercase tracking-widest text-gray-500">Strengths</div>
+                            <div className="space-y-3">
+                                {(report?.strengths || []).map((item) => (
+                                    <div key={item} className="flex gap-3 border-2 border-black bg-[#ecfccb] p-3 shadow-[3px_3px_0px_0px_#000]">
+                                        <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+                                        <p className="text-sm font-bold">{item}</p>
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+
+                        <div>
+                            <div className="mb-3 text-sm font-black uppercase tracking-widest text-gray-500">Improve Next</div>
+                            <div className="space-y-3">
+                                {(report?.improvements || []).map((item) => (
+                                    <div key={item} className="border-2 border-black bg-[#fff1f2] p-3 shadow-[3px_3px_0px_0px_#000]">
+                                        <p className="text-sm font-bold">{item}</p>
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                    </div>
+
+                    {report?.recommendation && (
+                        <div className="mt-6 border-2 border-black bg-black p-4 text-white shadow-[4px_4px_0px_0px_#adfa1d]">
+                            <div className="mb-2 text-xs font-black uppercase tracking-widest text-[#adfa1d]">Recommendation</div>
+                            <p className="text-sm font-bold leading-6">{report.recommendation}</p>
+                        </div>
+                    )}
+                </Card>
+
+                <div className="space-y-6">
+                    <Card className="rounded-none border-2 border-black bg-white p-6 text-black shadow-[8px_8px_0px_0px_#000]">
+                        <div className="mb-4 flex items-center gap-2 text-sm font-black uppercase tracking-widest text-gray-500">
+                            <FileText className="h-4 w-4" />
+                            Transcript
+                        </div>
+                        <TranscriptPreview transcript={transcript} />
+                    </Card>
+
+                    <div className="grid gap-3">
+                        <Button
+                            onClick={onRetry}
+                            className="h-14 rounded-none border-2 border-black bg-[#adfa1d] text-lg font-black uppercase tracking-widest text-black shadow-[6px_6px_0px_0px_#000] hover:bg-[#8ce000]"
+                        >
+                            Start Another Mock
+                        </Button>
+                        <Button
+                            onClick={onBack}
+                            variant="outline"
+                            className="h-12 rounded-none border-2 border-black bg-white font-black uppercase tracking-widest shadow-[4px_4px_0px_0px_#000] hover:bg-black hover:text-white"
+                        >
+                            Back to Mentor Connect
+                        </Button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+);
 
 const InterviewRoom = () => {
     const location = useLocation();
     const navigate = useNavigate();
     const { topic, level, resume } = location.state || {};
 
-    // AI Hook
     const {
-        sessionId: aiSessionId,
-        isConnected: aiIsConnected,
-        isRecording: aiIsRecording,
-        status: aiStatus,
-        error: aiError,
-        avatarUrl,
-        avatarStatus,
+        sessionId,
+        conversationUrl,
+        status,
+        error,
+        report,
+        transcript,
+        isStarting,
+        isEnding,
         startAISession,
-        disconnectSession: endAISession,
-        startRecording: startAIRecording,
-        stopRecording: stopAIRecording,
+        endAISession,
+        resetSession,
     } = useAIInterview();
 
-    const aiLoading = aiStatus === 'Connecting...';
+    const normalizedLevel = useMemo(
+        () => levelMap[level] || level || 'intermediate',
+        [level],
+    );
 
-    const videoRef = useRef(null);
-    const [hasStarted, setHasStarted] = useState(false);
+    const prettyLevel = prettyLevelMap[level] || prettyLevelMap[normalizedLevel] || 'Intermediate';
+    const liveSession = ['ready', 'in_progress'].includes(status);
+    const isProcessing = status === 'processing' || isEnding;
+    const hasReport = status === 'completed' && !!report;
 
-    // Redirect if no config
     useEffect(() => {
-        if (!topic) {
-            toast.error("No interview configuration found. Please start from Mentor Connect.");
+        if (!topic && !sessionId) {
+            toast.error('No interview configuration found. Please start from Mentor Connect.');
             navigate('/mentor-connect');
         }
-    }, [topic, navigate]);
+    }, [navigate, sessionId, topic]);
 
-    // Webcam Handling
     useEffect(() => {
-        let stream = null;
-        if (hasStarted && videoRef.current) {
-            navigator.mediaDevices.getUserMedia({ video: true, audio: true })
-                .then(s => {
-                    stream = s;
-                    if (videoRef.current) {
-                        videoRef.current.srcObject = stream;
-                    }
-                })
-                .catch(err => toast.error("Camera access denied or missing."));
+        if (!liveSession && !isProcessing) {
+            return undefined;
         }
-        return () => {
-            if (stream) stream.getTracks().forEach(track => track.stop());
-        };
-    }, [hasStarted]);
 
-    // Cleanup session on unmount
-    useEffect(() => {
-        return () => {
-            if (aiIsConnected) {
-                endAISession();
-            }
+        const handleBeforeUnload = (event) => {
+            event.preventDefault();
+            event.returnValue = '';
         };
-    }, [aiIsConnected, endAISession]);
+
+        window.addEventListener('beforeunload', handleBeforeUnload);
+        return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+    }, [isProcessing, liveSession]);
+
+    useEffect(() => {
+        if (error) {
+            toast.error(error);
+        }
+    }, [error]);
 
     const handleStartSession = async () => {
-        setHasStarted(true);
         try {
-            const formData = new FormData();
-            formData.append('skill_topic', topic);
-
-            const levelMap = { 'junior': 'beginner', 'mid': 'intermediate', 'senior': 'advanced' };
-            formData.append('level', levelMap[level] || 'intermediate');
-
-            if (resume) {
-                formData.append('cv_file', resume);
-            }
-
-            await startAISession(formData);
-            toast.success("Connecting to AI Interviewer...");
-        } catch (error) {
-            console.error(error);
-            toast.error("Failed to start session.");
-            setHasStarted(false);
+            await startAISession({
+                topic,
+                level: normalizedLevel,
+                resume,
+            });
+            toast.success('Tavus interview room is ready.');
+        } catch (startError) {
+            console.error(startError);
+            toast.error('Unable to start the Tavus interview session.');
         }
     };
 
-    const handleEndSession = async () => {
-        await endAISession();
-        navigate('/mentor-connect');
-        toast.info("Session ended.");
+    const handleEndInterview = async () => {
+        try {
+            const result = await endAISession();
+            if (result?.report_ready) {
+                toast.success('Interview ended and report generated.');
+            } else {
+                toast.info('Interview ended. Final transcript is still syncing.');
+            }
+        } catch (endError) {
+            console.error(endError);
+            toast.error('Could not finish the interview cleanly.');
+        }
     };
 
-    if (!topic) return null;
+    const handleBackToMentorConnect = () => {
+        resetSession();
+        navigate('/mentor-connect');
+    };
+
+    const handleExit = async () => {
+        if (isEnding) {
+            return;
+        }
+
+        if (sessionId && !hasReport && status !== 'idle') {
+            try {
+                await endAISession({
+                    awaitReport: false,
+                    fetchFinalArtifacts: false,
+                });
+                toast.success('Session saved and Tavus interview closed.');
+            } catch (endError) {
+                console.error('Exit and save failed:', endError);
+                toast.error('Could not save and close the Tavus session.');
+                return;
+            }
+        }
+
+        handleBackToMentorConnect();
+    };
+
+    const handleRetry = () => {
+        resetSession();
+        navigate('/mentor-connect', { replace: true });
+    };
+
+    if (!topic && !sessionId) {
+        return null;
+    }
+
+    if (hasReport) {
+        return (
+            <ReportSection
+                report={report}
+                transcript={transcript}
+                onBack={handleBackToMentorConnect}
+                onRetry={handleRetry}
+            />
+        );
+    }
 
     return (
-        <div className="h-screen w-screen bg-black text-white flex flex-col overflow-hidden">
-            {/* Header */}
-            <div className="h-14 border-b border-gray-800 flex items-center justify-between px-6 bg-gray-900/80 backdrop-blur-sm z-50">
-                <div className="flex items-center gap-4">
-                    <Button variant="ghost" size="sm" className="text-gray-400 hover:text-white" onClick={() => navigate('/mentor-connect')}>
-                        <ArrowLeft className="mr-2 h-4 w-4" /> Exit
-                    </Button>
-                    <div>
-                        <h1 className="text-sm font-bold flex items-center gap-2">
-                            AI Interview: <span className="text-[#adfa1d]">{topic}</span>
-                        </h1>
-                        <p className="text-xs text-gray-500 uppercase tracking-wider">{level} Level</p>
-                    </div>
-                </div>
-                <div className="flex items-center gap-3">
-                    <Badge variant={aiIsConnected ? "default" : "secondary"} className={aiIsConnected ? "bg-green-500" : "bg-gray-700"}>
-                        {aiIsConnected ? "Connected" : aiStatus || "Offline"}
-                    </Badge>
-                    {hasStarted && (
-                        <Button variant="destructive" size="sm" onClick={handleEndSession} className="font-bold uppercase tracking-wider">
-                            End Interview
-                        </Button>
-                    )}
-                </div>
-            </div>
-
-            {/* Main Content - Full Screen */}
-            <div className="flex-1 relative bg-black">
-                {!hasStarted ? (
-                    <div className="absolute inset-0 flex items-center justify-center">
-                        <div className="text-center space-y-6 max-w-md p-8 border border-gray-800 rounded-lg bg-gray-900">
-                            <div className="w-20 h-20 bg-gray-800 rounded-full flex items-center justify-center mx-auto mb-4 border-2 border-[#adfa1d] shadow-[0_0_20px_rgba(173,250,29,0.3)]">
-                                <Smartphone className="h-10 w-10 text-[#adfa1d]" />
+        <div className="min-h-screen bg-[#111111] text-white">
+            <div className="flex min-h-screen flex-col">
+                <header className="border-b-4 border-black bg-[#f4f0e8] px-4 py-4 text-black md:px-6">
+                    <div className="mx-auto flex max-w-7xl flex-col gap-4 md:flex-row md:items-end md:justify-between">
+                        <div className="space-y-2">
+                            <div className="flex items-center gap-3">
+                                <Button
+                                    variant="outline"
+                                    onClick={handleExit}
+                                    disabled={isEnding}
+                                    className="rounded-none border-2 border-black bg-white font-black uppercase shadow-[4px_4px_0px_0px_#000] hover:bg-black hover:text-white"
+                                >
+                                    <ArrowLeft className="mr-2 h-4 w-4" />
+                                    {isEnding ? 'Saving...' : liveSession || isProcessing ? 'Exit & Save' : 'Back'}
+                                </Button>
+                                <Badge className={`rounded-none border-2 border-black font-black uppercase tracking-widest ${statusStyles[status] || statusStyles.idle}`}>
+                                    {statusLabels[status] || status}
+                                </Badge>
                             </div>
-                            <h2 className="text-2xl font-bold">Ready to Start?</h2>
-                            <ul className="text-left space-y-3 text-gray-400 text-sm mb-6">
-                                <li className="flex items-center gap-2"><CheckCircle2 className="h-4 w-4 text-green-500" /> Topic: {topic}</li>
-                                <li className="flex items-center gap-2"><CheckCircle2 className="h-4 w-4 text-green-500" /> Level: {level}</li>
-                                <li className="flex items-center gap-2"><CheckCircle2 className="h-4 w-4 text-green-500" /> Camera & Mic Access Required</li>
-                            </ul>
-                            <Button onClick={handleStartSession} className="w-full h-12 text-lg font-bold bg-[#adfa1d] text-black hover:bg-[#8ce000]">
-                                Start Interview
-                            </Button>
+                            <h1 className="text-3xl font-black uppercase tracking-tight md:text-5xl">
+                                Tavus Interview Room
+                            </h1>
+                            <p className="max-w-2xl text-sm font-bold text-gray-700 md:text-base">
+                                SkillMeter is now using Tavus as the live interviewer. The room below handles the candidate audio and video directly.
+                            </p>
+                        </div>
+
+                        <div className="grid gap-3 md:min-w-[280px]">
+                            <div className="border-2 border-black bg-white px-4 py-3 shadow-[4px_4px_0px_0px_#000]">
+                                <div className="text-xs font-black uppercase tracking-widest text-gray-500">Topic</div>
+                                <div className="text-lg font-black">{topic}</div>
+                            </div>
+                            <div className="border-2 border-black bg-[#adfa1d] px-4 py-3 shadow-[4px_4px_0px_0px_#000]">
+                                <div className="text-xs font-black uppercase tracking-widest text-black/60">Difficulty</div>
+                                <div className="text-lg font-black">{prettyLevel}</div>
+                            </div>
                         </div>
                     </div>
-                ) : (
-                    <>
-                        {/* Avatar iFrame - Fills Entire Screen */}
-                        {avatarUrl ? (
-                            <iframe
-                                src={`${avatarUrl}${avatarUrl.includes('?') ? '&' : '?'}activeSpeaker=true&showFullscreenButton=true&showLeaveButton=false&showLocalVideo=false&showParticipantsBar=false`}
-                                allow="camera; microphone; fullscreen; autoplay"
-                                className="absolute inset-0 w-full h-full border-0"
-                                title="AI Interviewer"
-                            />
-                        ) : (
-                            <div className="absolute inset-0 flex items-center justify-center text-gray-500 flex-col gap-4">
-                                <div className="w-24 h-24 rounded-full border-4 border-gray-800 flex items-center justify-center animate-pulse">
-                                    <Smartphone className="h-10 w-10" />
+                </header>
+
+                <main className="flex-1 bg-[#111111] px-4 py-6 md:px-6">
+                    {!sessionId ? (
+                        <div className="mx-auto grid max-w-7xl gap-6 lg:grid-cols-[1.05fr_0.95fr]">
+                            <div className="border-2 border-black bg-[#adfa1d] p-6 text-black shadow-[8px_8px_0px_0px_#000] md:p-8">
+                                <div className="mb-6 flex items-center gap-3 text-sm font-black uppercase tracking-widest">
+                                    <Sparkles className="h-5 w-5" />
+                                    Session Checklist
                                 </div>
-                                <p className="font-mono text-sm uppercase tracking-widest">{aiLoading ? "Connecting..." : "Waiting for Avatar..."}</p>
+                                <div className="space-y-4 text-sm font-bold md:text-base">
+                                    <div className="flex gap-3 border-2 border-black bg-white p-4 shadow-[4px_4px_0px_0px_#000]">
+                                        <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0" />
+                                        <div>
+                                            <div className="font-black uppercase tracking-wide">Interview Topic</div>
+                                            <div>{topic}</div>
+                                        </div>
+                                    </div>
+                                    <div className="flex gap-3 border-2 border-black bg-white p-4 shadow-[4px_4px_0px_0px_#000]">
+                                        <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0" />
+                                        <div>
+                                            <div className="font-black uppercase tracking-wide">Difficulty Mode</div>
+                                            <div>{prettyLevel}</div>
+                                        </div>
+                                    </div>
+                                    <div className="flex gap-3 border-2 border-black bg-white p-4 shadow-[4px_4px_0px_0px_#000]">
+                                        <Video className="mt-0.5 h-5 w-5 shrink-0" />
+                                        <div>
+                                            <div className="font-black uppercase tracking-wide">Camera And Mic</div>
+                                            <div>Tavus will request permissions inside the interview room itself.</div>
+                                        </div>
+                                    </div>
+                                    <div className="flex gap-3 border-2 border-black bg-white p-4 shadow-[4px_4px_0px_0px_#000]">
+                                        <FileText className="mt-0.5 h-5 w-5 shrink-0" />
+                                        <div>
+                                            <div className="font-black uppercase tracking-wide">Resume Context</div>
+                                            <div>{resume ? resume.name : 'No resume uploaded for this session.'}</div>
+                                        </div>
+                                    </div>
+                                </div>
                             </div>
-                        )}
 
-                        {/* User PIP Camera - Top Right */}
-                        <div className="absolute top-4 right-4 w-48 h-36 bg-black border-2 border-gray-700 shadow-2xl rounded-lg overflow-hidden z-20">
-                            <video ref={videoRef} autoPlay muted playsInline className="w-full h-full object-cover transform scale-x-[-1]" />
-                            <div className="absolute bottom-2 left-2 flex items-center gap-2">
-                                <div className="w-2 h-2 bg-red-500 rounded-full animate-pulse" />
-                                <span className="text-[10px] font-bold uppercase tracking-widest text-white drop-shadow-md">You</span>
+                            <div className="border-2 border-black bg-[#f4f0e8] p-6 text-black shadow-[8px_8px_0px_0px_#000] md:p-8">
+                                <div className="mb-4 inline-flex items-center gap-2 border-2 border-black bg-black px-3 py-1 text-xs font-black uppercase tracking-widest text-[#adfa1d]">
+                                    <BrainCircuit className="h-4 w-4" />
+                                    Tavus Full Pipeline
+                                </div>
+                                <h2 className="text-3xl font-black uppercase tracking-tight">Ready To Run The Mock?</h2>
+                                <p className="mt-4 text-sm font-bold leading-7 text-gray-700 md:text-base">
+                                    This interview now runs directly in Tavus, so there’s no custom browser mic streaming or WebSocket relay sitting between you and the interviewer.
+                                </p>
+                                <div className="mt-6 border-2 border-black bg-white p-4 shadow-[4px_4px_0px_0px_#000]">
+                                    <div className="mb-2 flex items-center gap-2 text-xs font-black uppercase tracking-widest text-gray-500">
+                                        <TimerReset className="h-4 w-4" />
+                                        Best Practice
+                                    </div>
+                                    <p className="text-sm font-bold leading-6">
+                                        Keep the browser tab focused, let Tavus handle permission prompts inside the room, and click “End Interview” here when you want SkillMeter to fetch the final transcript and report.
+                                    </p>
+                                </div>
+                                <Button
+                                    onClick={handleStartSession}
+                                    disabled={isStarting}
+                                    className="mt-8 h-16 w-full rounded-none border-2 border-black bg-[#adfa1d] text-xl font-black uppercase tracking-widest text-black shadow-[8px_8px_0px_0px_#000] hover:bg-[#8ce000]"
+                                >
+                                    {isStarting ? (
+                                        <>
+                                            <Loader2 className="mr-2 h-5 w-5 animate-spin" />
+                                            Creating Room
+                                        </>
+                                    ) : (
+                                        'Launch Tavus Interview'
+                                    )}
+                                </Button>
                             </div>
                         </div>
+                    ) : (
+                        <div className="mx-auto grid max-w-7xl gap-6 lg:grid-cols-[1.3fr_0.7fr]">
+                            <div className="min-h-[70vh] border-2 border-black bg-black shadow-[8px_8px_0px_0px_#adfa1d]">
+                                {conversationUrl ? (
+                                    <iframe
+                                        src={conversationUrl}
+                                        allow="camera; microphone; autoplay; fullscreen"
+                                        className="h-[70vh] w-full border-0 lg:h-[78vh]"
+                                        title="Tavus Interview Room"
+                                    />
+                                ) : (
+                                    <div className="flex h-[70vh] items-center justify-center text-center text-white lg:h-[78vh]">
+                                        <div className="space-y-4 px-6">
+                                            <Loader2 className="mx-auto h-10 w-10 animate-spin text-[#adfa1d]" />
+                                            <p className="text-sm font-black uppercase tracking-widest">
+                                                {isStarting ? 'Preparing Tavus room...' : 'Waiting for room URL...'}
+                                            </p>
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
 
-                        {/* Mic Controls - Bottom Center */}
-                        <div className="absolute bottom-6 left-1/2 -translate-x-1/2 flex items-center gap-4 bg-black/60 backdrop-blur-md p-3 rounded-full border border-gray-700 z-20">
-                            {aiIsRecording ? (
-                                <Button onClick={stopAIRecording} size="lg" className="rounded-full bg-red-500 hover:bg-red-600 w-16 h-16 shadow-[0_0_15px_rgba(239,68,68,0.5)] animate-pulse">
-                                    <MicOff className="h-6 w-6" />
-                                </Button>
-                            ) : (
-                                <Button onClick={startAIRecording} disabled={!aiIsConnected} size="lg" className="rounded-full bg-[#adfa1d] hover:bg-[#8ce000] text-black w-16 h-16 shadow-[0_0_15px_rgba(173,250,29,0.5)]">
-                                    <Mic className="h-6 w-6" />
-                                </Button>
-                            )}
+                            <div className="space-y-6">
+                                <Card className="rounded-none border-2 border-black bg-[#f4f0e8] p-6 text-black shadow-[8px_8px_0px_0px_#000]">
+                                    <div className="mb-4 text-sm font-black uppercase tracking-widest text-gray-500">
+                                        Session Control
+                                    </div>
+                                    <div className="space-y-4 text-sm font-bold leading-6">
+                                        <p>
+                                            The embedded Tavus room handles microphone capture, speech turns, and live interviewer responses directly.
+                                        </p>
+                                        <p>
+                                            When you finish, use the button below so SkillMeter can close the conversation, sync the transcript, and generate your report.
+                                        </p>
+                                    </div>
+                                    <Button
+                                        onClick={handleEndInterview}
+                                        disabled={isEnding || isProcessing}
+                                        className="mt-6 h-14 w-full rounded-none border-2 border-black bg-red-500 text-lg font-black uppercase tracking-widest text-white shadow-[6px_6px_0px_0px_#000] hover:bg-red-600"
+                                    >
+                                        {(isEnding || isProcessing) ? (
+                                            <>
+                                                <Loader2 className="mr-2 h-5 w-5 animate-spin" />
+                                                Finalizing
+                                            </>
+                                        ) : (
+                                            'End Interview'
+                                        )}
+                                    </Button>
+                                </Card>
+
+                                <Card className="rounded-none border-2 border-black bg-white p-6 text-black shadow-[8px_8px_0px_0px_#000]">
+                                    <div className="mb-4 text-sm font-black uppercase tracking-widest text-gray-500">
+                                        Live Notes
+                                    </div>
+                                    <div className="space-y-3 text-sm font-bold">
+                                        <div className="border-2 border-black bg-[#fff2cc] p-3 shadow-[3px_3px_0px_0px_#000]">
+                                            Tavus room status: {statusLabels[status] || status}
+                                        </div>
+                                        <div className="border-2 border-black bg-[#ecfccb] p-3 shadow-[3px_3px_0px_0px_#000]">
+                                            Keep the Tavus permission prompt open until the room fully joins.
+                                        </div>
+                                        <div className="border-2 border-black bg-[#fce7f3] p-3 shadow-[3px_3px_0px_0px_#000]">
+                                            Your final report will appear here automatically after Tavus finishes the transcript sync.
+                                        </div>
+                                    </div>
+                                </Card>
+
+                                {isProcessing && (
+                                    <Card className="rounded-none border-2 border-black bg-black p-6 text-white shadow-[8px_8px_0px_0px_#adfa1d]">
+                                        <div className="flex items-center gap-3 text-sm font-black uppercase tracking-widest text-[#adfa1d]">
+                                            <Loader2 className="h-5 w-5 animate-spin" />
+                                            Syncing Tavus Transcript
+                                        </div>
+                                        <p className="mt-4 text-sm font-bold leading-6 text-gray-200">
+                                            The conversation is already closed. SkillMeter is now pulling the final transcript and generating your feedback.
+                                        </p>
+                                    </Card>
+                                )}
+                            </div>
                         </div>
-                    </>
-                )}
+                    )}
+                </main>
             </div>
         </div>
     );

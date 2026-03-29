@@ -2,6 +2,7 @@ from rest_framework import serializers
 from django.contrib.auth.models import User
 from django.contrib.auth.password_validation import validate_password
 from django.utils import timezone
+from django.db import transaction
 from django.db.models import Sum, Count
 from datetime import timedelta
 
@@ -136,8 +137,8 @@ class RoadmapSerializer(serializers.ModelSerializer):
     course_id = serializers.PrimaryKeyRelatedField(
         queryset=Course.objects.all(), source='course', write_only=True
     )
-    currentChapter = serializers.IntegerField(source='current_chapter')
-    currentConcept = serializers.IntegerField(source='current_concept')
+    currentChapter = serializers.IntegerField(source='current_chapter', min_value=0)
+    currentConcept = serializers.IntegerField(source='current_concept', min_value=0)
     startedAt = serializers.DateTimeField(source='started_at')
     lastAccessedAt = serializers.DateTimeField(source='last_accessed_at')
     
@@ -145,6 +146,42 @@ class RoadmapSerializer(serializers.ModelSerializer):
         model = Roadmap
         fields = ('id', 'user', 'course', 'course_id', 'progress', 'currentChapter', 'currentConcept', 'startedAt', 'lastAccessedAt')
         read_only_fields = ('user', 'startedAt', 'lastAccessedAt')
+
+    def validate(self, attrs):
+        course = attrs.get('course') or getattr(self.instance, 'course', None)
+        if not course:
+            return attrs
+
+        current_chapter = attrs.get('current_chapter', getattr(self.instance, 'current_chapter', 0))
+        current_concept = attrs.get('current_concept', getattr(self.instance, 'current_concept', 0))
+
+        chapters = list(course.chapters.all())
+        if not chapters:
+            if current_chapter != 0 or current_concept != 0:
+                raise serializers.ValidationError(
+                    {'currentChapter': 'Roadmaps without chapters must stay at chapter 0, concept 0.'}
+                )
+            return attrs
+
+        if current_chapter >= len(chapters):
+            raise serializers.ValidationError(
+                {'currentChapter': f'Chapter index must be between 0 and {len(chapters) - 1}.'}
+            )
+
+        concept_count = chapters[current_chapter].concepts.count()
+        if concept_count == 0:
+            if current_concept != 0:
+                raise serializers.ValidationError(
+                    {'currentConcept': 'Chapters without concepts must stay at concept 0.'}
+                )
+            return attrs
+
+        if current_concept >= concept_count:
+            raise serializers.ValidationError(
+                {'currentConcept': f'Concept index must be between 0 and {concept_count - 1}.'}
+            )
+
+        return attrs
 
 class AssessmentSerializer(serializers.ModelSerializer):
     timeLimit = serializers.IntegerField(source='time_limit')
@@ -256,10 +293,11 @@ class MentorProfileSerializer(serializers.ModelSerializer):
     firstName = serializers.CharField(source='user.first_name', read_only=True)
     lastName = serializers.CharField(source='user.last_name', read_only=True)
     email = serializers.EmailField(source='user.email', read_only=True)
+    availability = serializers.JSONField(read_only=True)
     
     class Meta:
         model = MentorProfile
-        fields = ('id', 'user', 'firstName', 'lastName', 'email', 'title', 'company', 'hourlyRate', 'about', 'skills', 'is_verified', 'totalEarnings', 'averageRating', 'created_at')
+        fields = ('id', 'user', 'firstName', 'lastName', 'email', 'title', 'company', 'hourlyRate', 'about', 'skills', 'availability', 'is_verified', 'totalEarnings', 'averageRating', 'created_at')
         read_only_fields = ('user', 'is_verified', 'totalEarnings', 'averageRating')
 
 class MentorSlotSerializer(serializers.ModelSerializer):
@@ -278,8 +316,113 @@ class BookingSerializer(serializers.ModelSerializer):
     learnerName = serializers.CharField(source='learner.get_full_name', read_only=True)
     amountPaid = serializers.DecimalField(source='amount_paid', max_digits=10, decimal_places=2)
     meetingLink = serializers.URLField(source='meeting_link', read_only=True)
+    scheduledStart = serializers.DateTimeField(source='scheduled_start', read_only=True, allow_null=True)
+    scheduledEnd = serializers.DateTimeField(source='scheduled_end', read_only=True, allow_null=True)
+    requestedStartTime = serializers.DateTimeField(write_only=True, required=False)
+    durationMinutes = serializers.IntegerField(write_only=True, required=False, min_value=15, max_value=240)
     
     class Meta:
         model = Booking
-        fields = ('id', 'learner', 'mentor', 'mentorName', 'mentorTitle', 'learnerName', 'slot', 'status', 'meetingLink', 'topic', 'amountPaid', 'created_at')
-        read_only_fields = ('learner', 'meetingLink', 'created_at')
+        fields = (
+            'id', 'learner', 'mentor', 'mentorName', 'mentorTitle', 'learnerName',
+            'slot', 'status', 'meetingLink', 'topic', 'amountPaid', 'created_at',
+            'scheduledStart', 'scheduledEnd', 'requestedStartTime', 'durationMinutes'
+        )
+        read_only_fields = ('learner', 'meetingLink', 'created_at', 'scheduledStart', 'scheduledEnd')
+        extra_kwargs = {
+            'slot': {'required': False, 'allow_null': True},
+        }
+
+    def validate(self, attrs):
+        mentor = attrs.get('mentor') or getattr(self.instance, 'mentor', None)
+        slot = attrs.get('slot')
+        requested_start = attrs.get('requestedStartTime')
+        duration_minutes = attrs.get('durationMinutes')
+
+        if not slot and not requested_start:
+            raise serializers.ValidationError(
+                {'requestedStartTime': 'A scheduled start time is required when no mentor slot is provided.'}
+            )
+
+        if slot and requested_start:
+            raise serializers.ValidationError(
+                {'slot': 'Choose either an existing slot or a requested start time, not both.'}
+            )
+
+        if slot:
+            if mentor and slot.mentor_id != mentor.id:
+                raise serializers.ValidationError({'slot': 'Selected slot does not belong to this mentor.'})
+            if slot.is_booked:
+                raise serializers.ValidationError({'slot': 'Selected slot is already booked.'})
+            return attrs
+
+        if requested_start <= timezone.now():
+            raise serializers.ValidationError({'requestedStartTime': 'Please choose a future session time.'})
+
+        if duration_minutes is None:
+            raise serializers.ValidationError({'durationMinutes': 'Session duration is required.'})
+
+        if mentor is None:
+            raise serializers.ValidationError({'mentor': 'Mentor is required to schedule a booking.'})
+
+        availability = mentor.availability or {}
+        has_configured_availability = any(
+            isinstance(times, list) and len(times) > 0 for times in availability.values()
+        )
+        day_key = requested_start.strftime('%a')
+        requested_time_key = requested_start.strftime('%H:%M')
+        available_times = availability.get(day_key, [])
+
+        if has_configured_availability and requested_time_key not in available_times:
+            raise serializers.ValidationError(
+                {'requestedStartTime': 'Selected time is outside this mentor’s availability.'}
+            )
+
+        requested_end = requested_start + timedelta(minutes=duration_minutes)
+        overlapping_bookings = MentorSlot.objects.filter(
+            mentor=mentor,
+            is_booked=True,
+            start_time__lt=requested_end,
+            end_time__gt=requested_start,
+        )
+        if overlapping_bookings.exists():
+            raise serializers.ValidationError(
+                {'requestedStartTime': 'That time is already reserved. Please choose another slot.'}
+            )
+
+        return attrs
+
+    def create(self, validated_data):
+        requested_start = validated_data.pop('requestedStartTime', None)
+        duration_minutes = validated_data.pop('durationMinutes', None)
+        slot = validated_data.get('slot')
+
+        with transaction.atomic():
+            if not slot and requested_start:
+                mentor = validated_data['mentor']
+                overlapping_slots = MentorSlot.objects.select_for_update().filter(
+                    mentor=mentor,
+                    is_booked=True,
+                    start_time__lt=requested_start + timedelta(minutes=duration_minutes),
+                    end_time__gt=requested_start,
+                )
+                if overlapping_slots.exists():
+                    raise serializers.ValidationError(
+                        {'requestedStartTime': 'That time is already reserved. Please choose another slot.'}
+                    )
+                slot = MentorSlot.objects.create(
+                    mentor=mentor,
+                    start_time=requested_start,
+                    end_time=requested_start + timedelta(minutes=duration_minutes),
+                    is_booked=True,
+                )
+                validated_data['slot'] = slot
+            elif slot:
+                slot = MentorSlot.objects.select_for_update().get(pk=slot.pk)
+                if slot.is_booked:
+                    raise serializers.ValidationError({'slot': 'Selected slot is already booked.'})
+                slot.is_booked = True
+                slot.save(update_fields=['is_booked'])
+                validated_data['slot'] = slot
+
+            return super().create(validated_data)

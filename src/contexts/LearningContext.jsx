@@ -2,17 +2,49 @@ import React, { createContext, useContext, useState, useEffect } from 'react';
 import { useAuth } from './AuthContext';
 
 const LearningContext = createContext(undefined);
-const API_URL = 'http://localhost:8001/api';
+const API_URL = 'http://127.0.0.1:8001/api';
 
 export function LearningProvider({ children }) {
     const { user, authFetch } = useAuth();
     const [courses, setCourses] = useState([]);
     const [roadmaps, setRoadmaps] = useState([]);
-    const [currentRoadmap, setCurrentRoadmap] = useState(null);
+    const [currentRoadmap, setCurrentRoadmapState] = useState(null);
     const [userProgress, setUserProgress] = useState(null);
     const [notifications, setNotifications] = useState([]);
     const [tasks, setTasks] = useState([]);
     const [loading, setLoading] = useState(true);
+
+    const applyRoadmapUpdate = (updatedRoadmap) => {
+        if (!updatedRoadmap) {
+            return;
+        }
+
+        setRoadmaps(prev => {
+            return [updatedRoadmap, ...prev.filter(roadmap => roadmap.id !== updatedRoadmap.id)];
+        });
+        setCurrentRoadmapState(updatedRoadmap);
+    };
+
+    const persistRoadmapPosition = async (roadmapId, payload, { suppressError = false } = {}) => {
+        try {
+            const response = await authFetch(`${API_URL}/roadmaps/${roadmapId}/`, {
+                method: 'PATCH',
+                body: JSON.stringify(payload),
+            });
+
+            if (!response.ok) {
+                const errorData = await response.json().catch(() => ({}));
+                throw new Error(errorData.detail || 'Failed to persist roadmap position');
+            }
+
+            return await response.json();
+        } catch (error) {
+            if (!suppressError) {
+                console.error('Persist roadmap position error:', error);
+            }
+            return null;
+        }
+    };
 
     // Fetch all data when user loads
     useEffect(() => {
@@ -45,10 +77,15 @@ export function LearningProvider({ children }) {
             if (roadmapsRes.ok) {
                 const roadmapsData = await roadmapsRes.json();
                 setRoadmaps(roadmapsData);
-                // Set the first roadmap as current if we have any and no current is set
-                if (roadmapsData.length > 0 && !currentRoadmap) {
-                    setCurrentRoadmap(roadmapsData[0]);
-                }
+                setCurrentRoadmapState(prevCurrentRoadmap => {
+                    if (roadmapsData.length === 0) {
+                        return null;
+                    }
+                    if (!prevCurrentRoadmap) {
+                        return roadmapsData[0];
+                    }
+                    return roadmapsData.find(roadmap => roadmap.id === prevCurrentRoadmap.id) || roadmapsData[0];
+                });
             }
 
             if (progressRes.ok) setUserProgress(await progressRes.json());
@@ -79,7 +116,7 @@ export function LearningProvider({ children }) {
 
             const newRoadmap = await response.json();
             setRoadmaps(prev => [newRoadmap, ...prev]);
-            setCurrentRoadmap(newRoadmap);
+            setCurrentRoadmapState(newRoadmap);
             return newRoadmap;
         } catch (error) {
             console.error('Generate roadmap error:', error);
@@ -103,7 +140,7 @@ export function LearningProvider({ children }) {
                     if (currentRoadmap) {
                         const updated = updatedRoadmaps.find(r => r.id === currentRoadmap.id);
                         if (updated) {
-                            setCurrentRoadmap(updated);
+                            setCurrentRoadmapState(updated);
                             return updated; // Return the updated roadmap
                         }
                     }
@@ -177,15 +214,48 @@ export function LearningProvider({ children }) {
     };
 
     // Select a specific concept to view in Learn page
-    const selectConcept = (chapterIndex, conceptIndex) => {
-        setCurrentRoadmap(prev => {
-            if (!prev) return null;
-            return {
-                ...prev,
-                currentChapter: chapterIndex,
-                currentConcept: conceptIndex
-            };
+    const setCurrentRoadmap = async (roadmap) => {
+        if (!roadmap) {
+            setCurrentRoadmapState(null);
+            return;
+        }
+
+        setCurrentRoadmapState(roadmap);
+        const persistedRoadmap = await persistRoadmapPosition(
+            roadmap.id,
+            {
+                currentChapter: roadmap.currentChapter ?? 0,
+                currentConcept: roadmap.currentConcept ?? 0,
+            },
+            { suppressError: true }
+        );
+
+        if (persistedRoadmap) {
+            applyRoadmapUpdate(persistedRoadmap);
+        }
+    };
+
+    const selectConcept = async (chapterIndex, conceptIndex) => {
+        if (!currentRoadmap) {
+            return;
+        }
+
+        const optimisticRoadmap = {
+            ...currentRoadmap,
+            currentChapter: chapterIndex,
+            currentConcept: conceptIndex,
+        };
+
+        applyRoadmapUpdate(optimisticRoadmap);
+
+        const persistedRoadmap = await persistRoadmapPosition(currentRoadmap.id, {
+            currentChapter: chapterIndex,
+            currentConcept: conceptIndex,
         });
+
+        if (persistedRoadmap) {
+            applyRoadmapUpdate(persistedRoadmap);
+        }
     };
 
     const unreadNotifications = notifications.filter(n => !n.read).length;
@@ -223,3 +293,4 @@ export function useLearning() {
     }
     return context;
 }
+

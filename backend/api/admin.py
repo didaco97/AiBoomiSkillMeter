@@ -1,4 +1,5 @@
 from django.contrib import admin
+from datetime import timedelta
 from .models import (
     LearnerProfile, Course, Chapter, Concept, Roadmap, ConceptProgress,
     Assessment, AssessmentResult, DailyTask, Notification, UserProgress, Lab,
@@ -80,8 +81,8 @@ def backfill_streak_history(modeladmin, request, queryset):
             
         # Iterate backwards to fill history
         for i in range(streak):
-            target_date = timezone.now().date() - timezone.timedelta(days=i)
-            target_time = timezone.now() - timezone.timedelta(days=i)
+            target_date = timezone.now().date() - timedelta(days=i)
+            target_time = timezone.now() - timedelta(days=i)
             
             # Check if any progress exists for this date
             exists = ConceptProgress.objects.filter(
@@ -168,19 +169,19 @@ class TranscriptEntryInline(admin.TabularInline):
 
 @admin.register(AIInterviewSession)
 class AIInterviewSessionAdmin(admin.ModelAdmin):
-    list_display = ('session_id', 'user', 'skill_topic', 'level', 'status', 'started_at', 'duration_seconds')
+    list_display = ('session_id', 'user', 'skill_topic', 'level', 'status', 'started_at', 'duration_seconds', 'is_test_mode')
     list_filter = ('status', 'level', 'started_at')
     search_fields = ('user__username', 'skill_topic', 'session_id')
-    readonly_fields = ('session_id', 'started_at', 'created_at', 'updated_at')
+    readonly_fields = ('session_id', 'started_at', 'created_at', 'updated_at', 'transcript_synced_at')
     fieldsets = (
         ('Session Info', {
-            'fields': ('session_id', 'user', 'status', 'started_at', 'ended_at', 'duration_seconds')
+            'fields': ('session_id', 'user', 'status', 'started_at', 'ended_at', 'duration_seconds', 'transcript_synced_at', 'is_test_mode')
         }),
         ('Interview Config', {
             'fields': ('skill_topic', 'level', 'cv_text', 'system_prompt')
         }),
         ('Tavus Integration', {
-            'fields': ('tavus_persona_id', 'tavus_conversation_id', 'conversation_url')
+            'fields': ('tavus_persona_id', 'tavus_conversation_id', 'conversation_url', 'last_error', 'provider_metadata')
         }),
     )
     inlines = [TranscriptEntryInline]

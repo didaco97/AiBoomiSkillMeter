@@ -1,0 +1,62 @@
+On branch main
+Your branch is up to date with 'origin/main'.
+
+Changes not staged for commit:
+  (use "git add/rm <file>..." to update what will be committed)
+  (use "git restore <file>..." to discard changes in working directory)
+	modified:   README.md
+	modified:   backend/.env.example
+	modified:   backend/api/admin.py
+	deleted:    backend/api/consumers.py
+	modified:   backend/api/interview_routes.py
+	deleted:    backend/api/interview_schemas.py
+	modified:   backend/api/interview_services/__init__.py
+	deleted:    backend/api/interview_services/feedback_generator.py
+	deleted:    backend/api/interview_services/gemini_live.py
+	deleted:    backend/api/interview_services/interview_config.py
+	deleted:    backend/api/interview_services/oauth2_helper.py
+	modified:   backend/api/interview_services/prompt_builder.py
+	modified:   backend/api/interview_services/tavus_client.py
+	deleted:    backend/api/interview_websocket.py
+	modified:   backend/api/models.py
+	deleted:    backend/api/routing.py
+	modified:   backend/api/serializers.py
+	modified:   backend/api/services.py
+	modified:   backend/api/tests.py
+	modified:   backend/api/urls.py
+	modified:   backend/api/views.py
+	modified:   backend/backend/asgi.py
+	modified:   backend/backend/settings.py
+	modified:   backend/requirements.txt
+	deleted:    backend/test_oauth.py
+	deleted:    backend/test_vertex_connection.py
+	deleted:    public/loginAnimation.mp4
+	modified:   src/App.jsx
+	modified:   src/api/api.js
+	modified:   src/components/dashboard/BookingModal.jsx
+	modified:   src/components/dashboard/ContributionGraph.jsx
+	modified:   src/components/ide/FocusPanel.jsx
+	modified:   src/contexts/AuthContext.jsx
+	modified:   src/contexts/LearningContext.jsx
+	modified:   src/hooks/useAIInterview.js
+	deleted:    src/hooks/useInterviewWebSocket.js
+	deleted:    src/pages/GeminiLiveLab.jsx
+	modified:   src/pages/InterviewRoom.jsx
+	modified:   src/pages/Learn.jsx
+	modified:   src/pages/Login.jsx
+	modified:   src/pages/MentorConnect.jsx
+	modified:   src/pages/MentorDashboard.jsx
+	modified:   src/pages/Progress.jsx
+	modified:   src/pages/Roadmap.jsx
+	modified:   src/pages/StudyRoom.jsx
+	modified:   src/pages/VerifyCertificate.jsx
+
+Untracked files:
+  (use "git add <file>..." to include in what will be committed)
+	SkillMeterAICognitive_Implementation_Plan.md
+	backend/api/interview_services/report_generator.py
+	backend/api/migrations/0017_aiinterviewsession_is_test_mode_and_more.py
+	git_status.txt
+	public/Animation_Request_and_Generation.mp4
+
+no changes added to commit (use "git add" and/or "git commit -a")

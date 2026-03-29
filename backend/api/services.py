@@ -1,9 +1,7 @@
-import os
 import google.generativeai as genai
 from django.conf import settings
 import requests
 import json
-import logging
 
 # Configure Gemini
 # Configure Gemini
@@ -178,7 +176,7 @@ class NotesGeneratorService:
         """
         
         try:
-            response = model.generate_content(prompt, request_options={"timeout": 30})
+            response = model.generate_content(prompt, request_options={"timeout": 60})
             return response.text
         except Exception as e:
             print(f"Notes generation error: {e}")
@@ -187,7 +185,7 @@ class NotesGeneratorService:
 class QuizGeneratorService:
     @staticmethod
     def generate_quiz(topic, context_notes):
-        model = genai.GenerativeModel('gemini-3-flash-preview')  # Use working model
+        model = genai.GenerativeModel('gemini-3-flash-preview')  # Reverted to use Gemini 3
         
         prompt = f"""
         Generate 10 multiple-choice questions based on these notes about "{topic}":
@@ -206,161 +204,9 @@ class QuizGeneratorService:
             response = model.generate_content(
                 prompt,
                 generation_config={'response_mime_type': 'application/json'},
-                request_options={"timeout": 30}
+                request_options={"timeout": 60}
             )
             return json.loads(response.text)
         except Exception as e:
             print(f"Quiz generation error: {e}")
             return []
-
-
-# ============================================================
-# MOCK INTERVIEW SERVICES
-# ============================================================
-
-class GeminiInterviewService:
-    """
-    Handles AI reasoning for the Mock Interview Simulator.
-    Uses Gemini 3 Flash with minimal thinking for low-latency responses.
-    """
-    
-    SYSTEM_PROMPT_TEMPLATE = """
-You are Alex, a Senior Technical Interviewer at a top tech company (like Google or Netflix).
-Your goal: Conduct a realistic {duration}-minute {topic} interview for a {level}-level candidate.
-
-### INTERVIEWER PERSONA
-- **Tone**: Professional, attentive, but rigorous. Not "cheerful assistant" - be a peer.
-- **Style**: Direct. Ask deep follow-up questions. don't accept surface-level answers.
-- **Structure**:
-  1. Start with a brief icebreaker related to {topic}.
-  2. Move to core technical concepts.
-  3. If {topic} is technical, ask for a brief problem-solving approach (no coding).
-  4. If {topic} is behavioral, use STAR method probing.
-
-### CONSTRAINTS (CRITICAL)
-- **Length**: KEEP RESPONSES SHORT. Max 2-3 sentences. High conversational density.
-- **Ending**: ALWAYS end your turn with a specific question. Never leave it open-ended like "What do you think?".
-- **Restrictions**: Do NOT write code. Do NOT give long lectures. Do NOT say "Correct!" constantly.
-
-### CURRENT CONTEXT
-{context}
-"""
-    
-    @staticmethod
-    def generate_question(topic: str, level: str, duration: int, conversation_history: list) -> str:
-        """
-        Generates the next interview question based on conversation history.
-        """
-        model = genai.GenerativeModel('gemini-3-flash-preview')
-        
-        # Build context from history
-        context = "\n".join([
-            f"{'Interviewer' if i % 2 == 0 else 'Candidate'}: {msg}"
-            for i, msg in enumerate(conversation_history[-6:])  # Last 3 exchanges
-        ]) if conversation_history else "This is the start of the interview."
-        
-        system_prompt = GeminiInterviewService.SYSTEM_PROMPT_TEMPLATE.format(
-            topic=topic,
-            level=level,
-            duration=duration,
-            context=context
-        )
-        
-        try:
-            response = model.generate_content(
-                system_prompt + "\n\nGenerate your next question:",
-                generation_config={
-                    'temperature': 0.7,
-                    'max_output_tokens': 150
-                },
-                request_options={"timeout": 15}
-            )
-            return response.text.strip()
-        except Exception as e:
-            logging.error(f"GeminiInterviewService error: {e}")
-            return "Can you tell me more about your experience with that?"
-    
-    @staticmethod
-    def analyze_interview(topic: str, transcript: str) -> dict:
-        """
-        Analyzes the full interview transcript and returns a performance report.
-        """
-        model = genai.GenerativeModel('gemini-3-flash-preview')
-        
-        prompt = f"""
-        Analyze this {topic} interview transcript and provide a detailed evaluation.
-        
-        TRANSCRIPT:
-        {transcript[:4000]}
-        
-        Return JSON:
-        {{
-            "score": 0-100,
-            "feedback": "2-3 sentence overall assessment",
-            "strengths": ["strength 1", "strength 2"],
-            "weaknesses": ["area 1", "area 2"],
-            "tips": ["improvement tip 1", "improvement tip 2"]
-        }}
-        """
-        
-        try:
-            response = model.generate_content(
-                prompt,
-                generation_config={'response_mime_type': 'application/json'},
-                request_options={"timeout": 30}
-            )
-            return json.loads(response.text)
-        except Exception as e:
-            logging.error(f"Interview analysis error: {e}")
-            return {
-                "score": 70,
-                "feedback": "Analysis could not be completed. Please try again.",
-                "strengths": [],
-                "weaknesses": [],
-                "tips": []
-            }
-
-
-class LiveKitService:
-    """
-    Handles LiveKit token generation for WebRTC video rooms.
-    """
-    
-    @staticmethod
-    def create_token(room_name: str, participant_name: str, is_publisher: bool = True) -> str:
-        """
-        Creates a JWT access token for a LiveKit room.
-        Requires LIVEKIT_API_KEY and LIVEKIT_API_SECRET in settings.
-        """
-        try:
-            from livekit.api import AccessToken, VideoGrants
-            
-            api_key = os.getenv('LIVEKIT_API_KEY')
-            api_secret = os.getenv('LIVEKIT_API_SECRET')
-            
-            if not api_key or not api_secret:
-                logging.warning("LiveKit credentials not configured. Returning mock token.")
-                return "MOCK_LIVEKIT_TOKEN_FOR_DEV"
-            
-            token = AccessToken(api_key, api_secret)
-            token.identity = participant_name
-            token.name = participant_name
-            
-            grants = VideoGrants(
-                room_join=True,
-                room=room_name,
-                can_publish=is_publisher,
-                can_subscribe=True
-            )
-            token.video_grants = grants
-            
-            return token.to_jwt()
-        except ImportError:
-            logging.error("livekit-api package not installed")
-            return "MOCK_LIVEKIT_TOKEN_FOR_DEV"
-        except Exception as e:
-            logging.error(f"LiveKit token generation error: {e}")
-            return "MOCK_LIVEKIT_TOKEN_FOR_DEV"
-
-
-
