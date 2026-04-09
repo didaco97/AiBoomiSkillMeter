@@ -1,3 +1,9 @@
+import threading
+from datetime import timedelta
+
+from django.db import transaction
+from django.db.models import Avg, Count, Sum, F
+from django.utils import timezone
 from rest_framework import generics, status
 from rest_framework.decorators import api_view, permission_classes, parser_classes
 from rest_framework.permissions import IsAuthenticated, AllowAny
@@ -6,7 +12,6 @@ from rest_framework.response import Response
 from rest_framework_simplejwt.tokens import RefreshToken
 from django.contrib.auth.models import User
 from django.contrib.auth import authenticate
-from django.db.models import Count
 
 from .serializers import UserRegistrationSerializer, UserSerializer
 
@@ -103,11 +108,20 @@ from .serializers import (
     ConceptProgressSerializer, AssessmentSerializer, AssessmentResultSerializer,
     DailyTaskSerializer, NotificationSerializer, UserProgressSerializer
 )
+from .cognitive_services import CognitiveScoringService, RecallSchedulingService, score_concept_for_ids
+from .query_helpers import build_leaderboard_entries, get_user_rank, user_has_roadmap_for_concept
 from .utils.notifications import send_email_notification, send_whatsapp_notification
-from django.utils import timezone
-from datetime import timedelta
-from django.db.models import Count, Sum, F
 from .services import ContentDiscoveryService, NotesGeneratorService, QuizGeneratorService
+
+def start_concept_scoring_job(user_id, concept_id):
+    worker = threading.Thread(
+        target=score_concept_for_ids,
+        args=(user_id, concept_id),
+        daemon=True,
+        name=f'cognitive-score-{user_id}-{concept_id}',
+    )
+    worker.start()
+
 
 class LearnerProfileView(generics.RetrieveUpdateAPIView):
     serializer_class = LearnerProfileSerializer
@@ -153,6 +167,11 @@ class RoadmapDetailView(generics.RetrieveUpdateDestroyAPIView):
 def mark_concept_complete(request, concept_id):
     try:
         concept = Concept.objects.get(id=concept_id)
+        if not user_has_roadmap_for_concept(request.user, concept):
+            return Response(
+                {'error': 'Concept is not part of your enrolled roadmaps.'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
         
         # Get or create progress
         progress, created = ConceptProgress.objects.get_or_create(
@@ -185,17 +204,17 @@ def mark_concept_complete(request, concept_id):
                 # Set the completion timestamp (Root Fix: Accurate completion date)
                 Roadmap.objects.filter(user=request.user, course=course, completed_at__isnull=True).update(completed_at=timezone.now())
                 
-                print(f"🎉 Triggering Completion Notifications for {request.user.username}")
+                print(f"Triggering completion notifications for {request.user.username}")
                 # 1. Email
                 send_email_notification(
                     user=request.user,
-                    subject=f"Congratulations! You Completed {course.title} 🎓",
+                    subject=f"Congratulations! You completed {course.title}",
                     message=f"Hi {request.user.username},\n\nFantastic job completing the '{course.title}' course! You have mastered all the concepts.\n\nKeep up the great learning stride!\n\n- The SkillMeter Team"
                 )
                 # 2. WhatsApp
                 send_whatsapp_notification(
                     user=request.user,
-                    message_body=f"🚀 Milestone Unlocked: You just finished '{course.title}' on SkillMeter! 🎓 Good job!"
+                    message_body=f"Milestone unlocked: you just finished '{course.title}' on SkillMeter. Good job!"
                 )
 
         # --- Update User Global Stats ---
@@ -220,6 +239,8 @@ def mark_concept_complete(request, concept_id):
                     user_stats.longest_streak = user_stats.current_streak
             
             user_stats.save()
+
+        transaction.on_commit(lambda: start_concept_scoring_job(request.user.id, concept.id))
         
         return Response({'status': 'Concept marked as complete'})
     except Concept.DoesNotExist:
@@ -237,6 +258,11 @@ class AssessmentDetailView(generics.RetrieveAPIView):
 def submit_assessment(request, assessment_id):
     try:
         assessment = Assessment.objects.get(id=assessment_id)
+        if not user_has_roadmap_for_concept(request.user, assessment.concept):
+            return Response(
+                {'error': 'Assessment is not part of your enrolled roadmaps.'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
         score = request.data.get('score', 0)
         answers = request.data.get('answers', [])
         
@@ -246,6 +272,23 @@ def submit_assessment(request, assessment_id):
             score=score,
             answers=answers
         )
+
+        user_stats, _ = UserProgress.objects.get_or_create(user=request.user)
+        user_stats.total_assessments_taken = AssessmentResult.objects.filter(user=request.user).count()
+        average_score = AssessmentResult.objects.filter(user=request.user).aggregate(avg=Avg('score'))['avg'] or 0
+        user_stats.average_score = round(average_score)
+        user_stats.save(update_fields=['total_assessments_taken', 'average_score'])
+
+        try:
+            CognitiveScoringService().score_concept(
+                request.user,
+                assessment.concept,
+                use_ai=False,
+            )
+        except Exception as exc:
+            print(f"Failed to create baseline cognitive score for concept {assessment.concept_id}: {exc}")
+
+        transaction.on_commit(lambda: start_concept_scoring_job(request.user.id, assessment.concept_id))
         
         serializer = AssessmentResultSerializer(result)
         return Response(serializer.data, status=status.HTTP_201_CREATED)
@@ -263,10 +306,11 @@ class DailyTaskListView(generics.ListAPIView):
         return DailyTask.objects.filter(user=self.request.user, completed=False, scheduled_date=today)
 
     def list(self, request, *args, **kwargs):
+        RecallSchedulingService().sync_due_recall_tasks(request.user)
         queryset = self.get_queryset()
-        
-        # If no tasks exist for today, generate them from current roadmap
-        if not queryset.exists():
+
+        # Top up today's task list after syncing recall items.
+        if queryset.count() < 3:
             self._generate_daily_tasks(request.user)
             queryset = self.get_queryset()
         
@@ -274,27 +318,39 @@ class DailyTaskListView(generics.ListAPIView):
         return Response(serializer.data)
 
     def _generate_daily_tasks(self, user):
-        """Generate up to 3 tasks from user's current roadmap uncompleted concepts."""
+        """Generate up to 3 total tasks from the user's roadmap after recall tasks are added."""
         today = timezone.now().date()
-        
+        existing_task_count = DailyTask.objects.filter(
+            user=user,
+            completed=False,
+            scheduled_date=today,
+        ).count()
+        remaining_slots = max(0, 3 - existing_task_count)
+        if remaining_slots == 0:
+            return
+
         # Get user's roadmaps
         roadmaps = Roadmap.objects.filter(user=user)
         if not roadmaps.exists():
             return
-        
+
         # Get first roadmap (primary course)
         roadmap = roadmaps.first()
         course = roadmap.course
-        
+
         # Find uncompleted concepts
         completed_concept_ids = ConceptProgress.objects.filter(
             user=user, completed=True
         ).values_list('concept_id', flat=True)
-        
+        existing_task_concept_ids = DailyTask.objects.filter(
+            user=user,
+            scheduled_date=today,
+        ).values_list('concept_id', flat=True)
+
         uncompleted_concepts = Concept.objects.filter(
             chapter__course=course
-        ).exclude(id__in=completed_concept_ids).order_by('chapter__order', 'order')[:3]
-        
+        ).exclude(id__in=completed_concept_ids).exclude(id__in=existing_task_concept_ids).order_by('chapter__order', 'order')[:remaining_slots]
+
         # Create tasks
         for concept in uncompleted_concepts:
             DailyTask.objects.get_or_create(
@@ -355,45 +411,7 @@ class UserStatsView(generics.RetrieveAPIView):
         
         # Calculate Rank (Consistent with Leaderboard API)
         try:
-            from django.contrib.auth.models import User
-            # Get all users with some progress
-            users_with_progress = User.objects.filter(concept_progress__completed=True).distinct()
-            
-            leaderboard_data = [] # List of dicts {username, points}
-            
-            # 1. Calculate scores for all users
-            for user in users_with_progress:
-                concepts = ConceptProgress.objects.filter(user=user, completed=True).count()
-                roadmaps = Roadmap.objects.filter(user=user).count()
-                score = (concepts * 10) + (roadmaps * 50)
-                
-                leaderboard_data.append({
-                    'username': user.username,
-                    'points': score
-                })
-
-            # Check if current user is in the list, if not add them (score 0 or enrollment only)
-            if not any(u['username'] == request.user.username for u in leaderboard_data):
-                my_roadmaps = Roadmap.objects.filter(user=request.user).count()
-                my_score = (0 * 10) + (my_roadmaps * 50)
-                leaderboard_data.append({
-                    'username': request.user.username,
-                    'points': my_score
-                })
-
-            # 2. Deterministic Sort: Points DESC, then Username ASC
-            # We sort by (-points, username) to achieve Descending Points and Ascending Username
-            leaderboard_data.sort(key=lambda x: (-x['points'], x['username']))
-            
-            # 3. Find my rank
-            rank = 0
-            for i, entry in enumerate(leaderboard_data):
-                if entry['username'] == request.user.username:
-                    rank = i + 1
-                    break
-            
-            data['rank'] = rank
-            
+            data['rank'] = get_user_rank(request.user)
         except Exception as e:
             print(f"Error calculating rank: {e}")
             data['rank'] = 0
@@ -404,51 +422,7 @@ class UserStatsView(generics.RetrieveAPIView):
 @permission_classes([IsAuthenticated])
 def get_leaderboard(request):
     try:
-        from django.contrib.auth.models import User
-        
-        # Calculate leaderboard from actual data:
-        # - concepts_completed: Count of completed ConceptProgress per user
-        # - courses_progress: Sum of progress across Roadmaps
-        
-        leaderboard = []
-        
-        # Get all users who have any learning activity
-        users_with_progress = User.objects.filter(
-            concept_progress__completed=True
-        ).distinct()
-        
-        for user in users_with_progress:
-            # Count completed concepts
-            concepts_completed = ConceptProgress.objects.filter(
-                user=user, completed=True
-            ).count()
-            
-            # Calculate score: concepts * 10 + each course enrollment * 50
-            roadmaps_count = Roadmap.objects.filter(user=user).count()
-            score = (concepts_completed * 10) + (roadmaps_count * 50)
-            
-            leaderboard.append({
-                'rank': 0,
-                'name': f"{user.first_name} {user.last_name}".strip() or user.username,
-                'username': user.username, # Added for sorting stability
-                'points': score,
-                'badge': ''
-            })
-        
-        # Deterministic Sort: Points DESC, then Username ASC
-        # This matches the UserStatsView rank calculation exactly
-        leaderboard.sort(key=lambda x: (-x['points'], x['username']))
-        
-        # Take top 5 and assign ranks/badges
-        top_5 = leaderboard[:5]
-        for i, entry in enumerate(top_5):
-            entry['rank'] = i + 1
-            if i == 0: entry['badge'] = '🥇'
-            elif i == 1: entry['badge'] = '🥈'
-            elif i == 2: entry['badge'] = '🥉'
-            else: entry['badge'] = str(i + 1)
-        
-        return Response(top_5)
+        return Response(build_leaderboard_entries(limit=5))
     except Exception as e:
         print(f"Error fetching leaderboard: {e}")
         return Response({'error': str(e)}, status=500)
@@ -463,6 +437,11 @@ def generate_concept_notes(request, concept_id):
     """
     try:
         concept = Concept.objects.get(id=concept_id)
+        if not user_has_roadmap_for_concept(request.user, concept):
+            return Response(
+                {'error': 'Concept is not part of your enrolled roadmaps.'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
         
         # Check if notes already exist (not placeholder)
         if concept.notes and not concept.notes.endswith('*Notes will be generated when you start this lesson.*'):
@@ -492,6 +471,11 @@ def generate_concept_quiz(request, concept_id):
     """
     try:
         concept = Concept.objects.get(id=concept_id)
+        if not user_has_roadmap_for_concept(request.user, concept):
+            return Response(
+                {'error': 'Concept is not part of your enrolled roadmaps.'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
         
         # Check if quiz already exists for this concept
         existing_assessment = Assessment.objects.filter(concept=concept).first()
@@ -735,7 +719,7 @@ def generate_certificate(request, roadmap_id):
         # WhatsApp notification for certificate
         send_whatsapp_notification(
             user=request.user,
-            message_body=f"🎓 Your certificate for '{roadmap.course.title}' is ready! Check your email for the PDF. Congrats!"
+            message_body=f"Your certificate for '{roadmap.course.title}' is ready. Check your email for the PDF. Congrats!"
         )
     except Exception as e:
         print(f"Failed to send certificate notifications: {e}")
@@ -783,13 +767,19 @@ def study_sessions_view(request):
     POST: Create a new study session
     """
     if request.method == 'GET':
-        sessions = StudySession.objects.filter(user=request.user)
+        sessions = StudySession.objects.filter(user=request.user).select_related('concept')
         serializer = StudySessionSerializer(sessions, many=True)
         return Response(serializer.data)
     
     elif request.method == 'POST':
         serializer = StudySessionSerializer(data=request.data)
         if serializer.is_valid():
+            concept = serializer.validated_data.get('concept')
+            if concept and not user_has_roadmap_for_concept(request.user, concept):
+                return Response(
+                    {'conceptId': ['You can only save study sessions for concepts in your enrolled roadmaps.']},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
             serializer.save(user=request.user)
             return Response(serializer.data, status=status.HTTP_201_CREATED)
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
@@ -819,57 +809,6 @@ def study_session_stats(request):
         'averageFocusPercentage': round(avg_focus_percentage, 1),
     })
 
-
-@api_view(['GET'])
-@permission_classes([IsAuthenticated])
-def get_leaderboard(request):
-    try:
-        from django.contrib.auth.models import User
-        
-        # Calculate leaderboard from actual data:
-        # - concepts_completed: Count of completed ConceptProgress per user
-        # - courses_progress: Sum of progress across Roadmaps
-        
-        leaderboard = []
-        
-        # Get all users who have any learning activity
-        users_with_progress = User.objects.filter(
-            concept_progress__completed=True
-        ).distinct()
-        
-        for user in users_with_progress:
-            # Count completed concepts
-            concepts_completed = ConceptProgress.objects.filter(
-                user=user, completed=True
-            ).count()
-            
-            # Calculate score: concepts * 10 + each course enrollment * 50
-            roadmaps_count = Roadmap.objects.filter(user=user).count()
-            score = (concepts_completed * 10) + (roadmaps_count * 50)
-            
-            leaderboard.append({
-                'rank': 0,
-                'name': f"{user.first_name} {user.last_name}".strip() or user.username,
-                'points': score,
-                'badge': ''
-            })
-        
-        # Sort by points descending
-        leaderboard.sort(key=lambda x: x['points'], reverse=True)
-        
-        # Take top 5 and assign ranks/badges
-        top_5 = leaderboard[:5]
-        for i, entry in enumerate(top_5):
-            entry['rank'] = i + 1
-            if i == 0: entry['badge'] = '🥇'
-            elif i == 1: entry['badge'] = '🥈'
-            elif i == 2: entry['badge'] = '🥉'
-            else: entry['badge'] = str(i + 1)
-        
-        return Response(top_5)
-    except Exception as e:
-        print(f"Error fetching leaderboard: {e}")
-        return Response({'error': str(e)}, status=500)
 
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
@@ -1096,7 +1035,7 @@ def mentor_payments_view(request):
             'id': f'TXN-{booking.id}',
             'date': booking.created_at.strftime('%b %d, %Y'),
             'type': 'Session Payment',
-            'amount': f'+₹{booking.amount_paid}',
+            'amount': f'+Rs. {booking.amount_paid}',
             'status': 'cleared' if booking.status == 'COMPLETED' else 'pending',
             'learnerName': booking.learner.get_full_name() or booking.learner.username,
             'topic': booking.topic

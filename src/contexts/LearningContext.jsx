@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react';
 import { useAuth } from './AuthContext';
 
 const LearningContext = createContext(undefined);
@@ -13,6 +13,8 @@ export function LearningProvider({ children }) {
     const [notifications, setNotifications] = useState([]);
     const [tasks, setTasks] = useState([]);
     const [loading, setLoading] = useState(true);
+    const initialDataRequestRef = useRef(null);
+    const hasLoadedCoursesRef = useRef(false);
 
     const applyRoadmapUpdate = (updatedRoadmap) => {
         if (!updatedRoadmap) {
@@ -46,18 +48,22 @@ export function LearningProvider({ children }) {
         }
     };
 
-    // Fetch all data when user loads
-    useEffect(() => {
-        if (user) {
-            fetchInitialData();
-        } else {
+    const fetchInitialData = useCallback(async ({ includeCourses = !hasLoadedCoursesRef.current } = {}) => {
+        if (!user) {
             setLoading(false);
+            return null;
         }
-    }, [user]);
 
-    const fetchInitialData = async () => {
+        if (initialDataRequestRef.current) {
+            return initialDataRequestRef.current;
+        }
+
+        const request = (async () => {
         try {
             setLoading(true);
+            const coursesPromise = includeCourses
+                ? fetch(`${API_URL}/courses/`)
+                : Promise.resolve(null);
             const [
                 coursesRes,
                 roadmapsRes,
@@ -65,14 +71,17 @@ export function LearningProvider({ children }) {
                 notifRes,
                 tasksRes
             ] = await Promise.all([
-                fetch(`${API_URL}/courses/`), // Public
+                coursesPromise,
                 authFetch(`${API_URL}/roadmaps/`),
                 authFetch(`${API_URL}/progress/`),
                 authFetch(`${API_URL}/notifications/`),
                 authFetch(`${API_URL}/tasks/`)
             ]);
 
-            if (coursesRes.ok) setCourses(await coursesRes.json());
+            if (coursesRes?.ok) {
+                setCourses(await coursesRes.json());
+                hasLoadedCoursesRef.current = true;
+            }
 
             if (roadmapsRes.ok) {
                 const roadmapsData = await roadmapsRes.json();
@@ -96,8 +105,24 @@ export function LearningProvider({ children }) {
             console.error('Error fetching initial data:', error);
         } finally {
             setLoading(false);
+            initialDataRequestRef.current = null;
         }
-    };
+        })();
+
+        initialDataRequestRef.current = request;
+        return request;
+    }, [authFetch, user]);
+
+    // Fetch all data when user loads
+    useEffect(() => {
+        if (user) {
+            void fetchInitialData();
+        } else {
+            setLoading(false);
+            hasLoadedCoursesRef.current = false;
+            initialDataRequestRef.current = null;
+        }
+    }, [fetchInitialData, user]);
 
     const generateRoadmap = async (topic, skillLevel = 'beginner') => {
         try {
@@ -164,16 +189,20 @@ export function LearningProvider({ children }) {
                 body: JSON.stringify({ score, answers }),
             });
 
-            if (response.ok) {
-                // Refresh progress/stats
-                const progressRes = await authFetch(`${API_URL}/progress/`);
-                if (progressRes.ok) setUserProgress(await progressRes.json());
-
-                // Refresh tasks (if an assessment task was completed)
-                const tasksRes = await authFetch(`${API_URL}/tasks/`);
-                if (tasksRes.ok) setTasks(await tasksRes.json());
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok) {
+                throw new Error(data.error || 'Failed to submit assessment');
             }
-            return await response.json();
+
+            // Refresh progress/stats
+            const progressRes = await authFetch(`${API_URL}/progress/`);
+            if (progressRes.ok) setUserProgress(await progressRes.json());
+
+            // Refresh tasks (if an assessment task was completed)
+            const tasksRes = await authFetch(`${API_URL}/tasks/`);
+            if (tasksRes.ok) setTasks(await tasksRes.json());
+
+            return data;
         } catch (error) {
             console.error('Submit assessment error:', error);
             throw error;
@@ -210,7 +239,7 @@ export function LearningProvider({ children }) {
 
     const updateProgress = () => {
         // This is now handled by the backend automatically when actions occur
-        fetchInitialData();
+        void fetchInitialData({ includeCourses: false });
     };
 
     // Select a specific concept to view in Learn page

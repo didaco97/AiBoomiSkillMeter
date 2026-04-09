@@ -1,4 +1,5 @@
-import { useState, useRef, useEffect, useCallback } from 'react';
+﻿import { useState, useRef, useEffect, useCallback } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { DashboardLayout } from '@/components/layout/DashboardLayout';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -8,6 +9,7 @@ import { Camera, CameraOff, Brain, AlertTriangle, Clock, Target, Play, Pause, Ro
 import { motion, AnimatePresence } from 'framer-motion';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/AuthContext';
+import { useLearning } from '@/contexts/LearningContext';
 import { FaceMesh } from '@mediapipe/face_mesh';
 import { Camera as MediaPipeCamera } from '@mediapipe/camera_utils';
 
@@ -35,6 +37,13 @@ export default function StudyRoom() {
 
     const { toast } = useToast();
     const { authFetch } = useAuth();
+    const { currentRoadmap } = useLearning();
+    const [searchParams] = useSearchParams();
+
+    const linkedConceptId = Number(searchParams.get('conceptId')) || null;
+    const linkedConcept = currentRoadmap?.course?.chapters
+        ?.flatMap((chapter) => chapter.concepts)
+        ?.find((concept) => concept.id === linkedConceptId) || null;
 
     // Save session to backend
     const saveSession = useCallback(async () => {
@@ -48,6 +57,7 @@ export default function StudyRoom() {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
+                    ...(linkedConceptId ? { conceptId: linkedConceptId } : {}),
                     startedAt: sessionStartTime.toISOString(),
                     totalDuration: totalTime,
                     focusDuration: focusTime,
@@ -58,7 +68,7 @@ export default function StudyRoom() {
 
             if (response.ok) {
                 toast({
-                    title: '💾 Session Saved!',
+                    title: 'Session Saved',
                     description: `${Math.floor(focusTime / 60)}m of focus time recorded.`
                 });
             } else {
@@ -74,7 +84,7 @@ export default function StudyRoom() {
         } finally {
             setIsSaving(false);
         }
-    }, [sessionStartTime, totalTime, focusTime, distractionCount, authFetch, toast]);
+    }, [sessionStartTime, totalTime, focusTime, distractionCount, authFetch, linkedConceptId, toast]);
 
 
     // Play beep sound for distraction alert (4 rapid beeps)
@@ -205,7 +215,7 @@ export default function StudyRoom() {
                     setDistractionCount(prev => prev + 1);
                     playAlertSound();
                     toast({
-                        title: '⚠️ Stay Focused!',
+                        title: 'Stay Focused',
                         description: `You're ${direction.toLowerCase()}. Keep your eyes on the screen!`,
                         variant: 'destructive'
                     });
@@ -379,7 +389,7 @@ export default function StudyRoom() {
             setIsCameraOn(true);
 
             toast({
-                title: '📹 Camera Active',
+                title: 'Camera Active',
                 description: 'Face detection is now running'
             });
         } catch (error) {
@@ -413,7 +423,7 @@ export default function StudyRoom() {
             setIsSessionActive(false);
             isSessionActiveRef.current = false;
             toast({
-                title: '⏸️ Session Paused',
+                title: 'Session Paused',
                 description: `Focus time: ${Math.floor(focusTime / 60)}m ${focusTime % 60}s`
             });
         } else {
@@ -426,7 +436,7 @@ export default function StudyRoom() {
             setIsSessionActive(true);
             isSessionActiveRef.current = true;
             toast({
-                title: '🎯 Session Started',
+                title: 'Session Started',
                 description: 'Stay focused! I\'ll alert you if you look away.'
             });
         }
@@ -494,7 +504,9 @@ export default function StudyRoom() {
                             Study Room
                         </h1>
                         <p className="text-muted-foreground mt-1">
-                            AI-powered focus monitoring to help you stay on track
+                            {linkedConcept
+                                ? `AI-powered focus monitoring for ${linkedConcept.title}`
+                                : 'AI-powered focus monitoring to help you stay on track'}
                         </p>
                     </div>
                     <div className="flex gap-3">
@@ -669,12 +681,12 @@ export default function StudyRoom() {
                         {/* Tips */}
                         <Card className="rounded-none border-2 border-black bg-gradient-to-br from-purple-50 to-blue-50">
                             <CardContent className="p-4">
-                                <h4 className="font-medium mb-2">💡 Focus Tips</h4>
-                                <ul className="text-sm text-muted-foreground space-y-1">
-                                    <li>• Keep your screen at eye level</li>
-                                    <li>• Take breaks every 25 minutes</li>
-                                    <li>• Minimize background distractions</li>
-                                    <li>• Stay hydrated!</li>
+                                <h4 className="font-medium mb-2">Focus Tips</h4>
+                                <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
+                                    <li>Keep your screen at eye level</li>
+                                    <li>Take breaks every 25 minutes</li>
+                                    <li>Minimize background distractions</li>
+                                    <li>Stay hydrated</li>
                                 </ul>
                             </CardContent>
                         </Card>
@@ -684,4 +696,5 @@ export default function StudyRoom() {
         </DashboardLayout>
     );
 }
+
 

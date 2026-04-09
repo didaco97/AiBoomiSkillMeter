@@ -10,6 +10,7 @@ import { Loader2 } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import { motion } from 'framer-motion';
 import { AnimatedCar } from '@/components/ui/animated-car';
+import { getDefaultDashboardRoute } from '@/lib/authRoutes';
 
 export default function Login() {
   const [email, setEmail] = useState('');
@@ -22,10 +23,15 @@ export default function Login() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setIsLoading(true);
-    const success = await login(email, password);
-    if (success) {
-      toast({ title: 'Welcome back!', description: 'Successfully logged in.' });
-      navigate('/dashboard');
+    const loggedInUser = await login(email, password);
+    if (loggedInUser) {
+      toast({
+        title: 'Welcome back!',
+        description: loggedInUser.isMentor
+          ? 'Opening your Mentor Studio.'
+          : 'Successfully logged in.',
+      });
+      navigate(getDefaultDashboardRoute(loggedInUser));
     } else {
       toast({ title: 'Error', description: 'Invalid credentials.', variant: 'destructive' });
     }

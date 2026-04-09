@@ -8,11 +8,13 @@ import { Bell, LogOut, Settings, User, LayoutDashboard, Menu, X } from 'lucide-r
 import { Badge } from '@/components/ui/badge';
 import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { getDefaultDashboardRoute } from '@/lib/authRoutes';
 export function Header() {
   const { user, isAuthenticated, logout } = useAuth();
   const { unreadNotifications } = useLearning();
   const navigate = useNavigate();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const dashboardPath = getDefaultDashboardRoute(user);
   const handleLogout = () => {
     logout();
     navigate('/');
@@ -32,7 +34,7 @@ export function Header() {
       {/* Desktop Navigation */}
       <nav className="hidden md:flex items-center gap-6">
         {isAuthenticated ? (<>
-          <Link to="/dashboard" className="text-sm text-muted-foreground hover:text-foreground transition-colors">
+          <Link to={dashboardPath} className="text-sm text-muted-foreground hover:text-foreground transition-colors">
             Dashboard
           </Link>
           <Link to="/roadmap" className="text-sm text-muted-foreground hover:text-foreground transition-colors">
@@ -86,7 +88,7 @@ export function Header() {
                 </div>
               </div>
               <DropdownMenuSeparator />
-              <DropdownMenuItem onClick={() => navigate('/dashboard')}>
+              <DropdownMenuItem onClick={() => navigate(dashboardPath)}>
                 <LayoutDashboard className="mr-2 h-4 w-4" />
                 Dashboard
               </DropdownMenuItem>
@@ -137,7 +139,7 @@ export function Header() {
       {mobileMenuOpen && (<motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="md:hidden border-t border-border">
         <nav className="container py-4 flex flex-col gap-2">
           {isAuthenticated ? (<>
-            <Link to="/dashboard" className="px-4 py-2 rounded-lg hover:bg-muted transition-colors" onClick={() => setMobileMenuOpen(false)}>
+            <Link to={dashboardPath} className="px-4 py-2 rounded-lg hover:bg-muted transition-colors" onClick={() => setMobileMenuOpen(false)}>
               Dashboard
             </Link>
             <Link to="/roadmap" className="px-4 py-2 rounded-lg hover:bg-muted transition-colors" onClick={() => setMobileMenuOpen(false)}>

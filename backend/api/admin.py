@@ -4,7 +4,8 @@ from .models import (
     LearnerProfile, Course, Chapter, Concept, Roadmap, ConceptProgress,
     Assessment, AssessmentResult, DailyTask, Notification, UserProgress, Lab,
     StudySession, NotificationLog, MentorProfile, MentorSlot, Booking,
-    AIInterviewSession, InterviewTranscriptEntry, AIPerformanceReport
+    AIInterviewSession, InterviewTranscriptEntry, AIPerformanceReport,
+    CognitiveBehaviorLog, ConceptCognitiveScore, RecallSession, CognitiveProfile
 )
 
 @admin.register(LearnerProfile)
@@ -131,8 +132,34 @@ class LabAdmin(admin.ModelAdmin):
 
 @admin.register(StudySession)
 class StudySessionAdmin(admin.ModelAdmin):
-    list_display = ('user', 'started_at', 'total_duration', 'focus_duration', 'focus_percentage')
-    list_filter = ('user',)
+    list_display = ('user', 'concept', 'started_at', 'total_duration', 'focus_duration', 'focus_percentage')
+    list_filter = ('user', 'concept')
+
+@admin.register(CognitiveBehaviorLog)
+class CognitiveBehaviorLogAdmin(admin.ModelAdmin):
+    list_display = ('user', 'concept', 'event_type', 'timestamp')
+    list_filter = ('event_type', 'concept')
+    search_fields = ('user__username', 'concept__title')
+
+
+@admin.register(ConceptCognitiveScore)
+class ConceptCognitiveScoreAdmin(admin.ModelAdmin):
+    list_display = ('user', 'concept', 'lag_type', 'lag_severity', 'assessed_at')
+    list_filter = ('lag_type', 'lag_severity', 'retention_risk')
+    search_fields = ('user__username', 'concept__title')
+
+
+@admin.register(RecallSession)
+class RecallSessionAdmin(admin.ModelAdmin):
+    list_display = ('user', 'concept', 'scheduled_date', 'repetition_number', 'completed')
+    list_filter = ('completed', 'scheduled_date')
+    search_fields = ('user__username', 'concept__title')
+
+
+@admin.register(CognitiveProfile)
+class CognitiveProfileAdmin(admin.ModelAdmin):
+    list_display = ('user', 'overall_cognitive_index', 'dominant_lag_type', 'total_concepts_scored', 'last_updated')
+    search_fields = ('user__username',)
 
 @admin.register(NotificationLog)
 class NotificationLogAdmin(admin.ModelAdmin):

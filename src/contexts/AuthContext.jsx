@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
+import { getDefaultDashboardRoute } from '@/lib/authRoutes';
 
 const AuthContext = createContext(undefined);
 const API_URL = 'http://127.0.0.1:8001/api';
@@ -121,17 +122,17 @@ export function AuthProvider({ children }) {
                 ...data.user,
                 name: data.user.first_name || data.user.username,
                 avatar: `https://api.dicebear.com/7.x/avataaars/svg?seed=${data.user.username}`,
-                role: 'student',
+                role: data.user.isMentor ? 'mentor' : 'student',
                 isMentor: data.user.isMentor || false,
-                onboardingCompleted: false,
+                onboardingCompleted: data.user.isMentor ? true : false,
             };
             localStorage.setItem(USER_KEY, JSON.stringify(userData));
             setUser(userData);
 
-            return true;
+            return userData;
         } catch (error) {
             console.error('Login error:', error);
-            return false;
+            return null;
         }
     };
 
@@ -227,6 +228,7 @@ export function AuthProvider({ children }) {
                 login,
                 signup,
                 logout,
+                getDefaultDashboardRoute,
                 updateUser,
                 completeOnboarding,
                 onboardingData,

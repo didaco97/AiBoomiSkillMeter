@@ -1,4 +1,4 @@
-from rest_framework import serializers
+﻿from rest_framework import serializers
 from django.contrib.auth.models import User
 from django.contrib.auth.password_validation import validate_password
 from django.utils import timezone
@@ -82,7 +82,6 @@ from .models import (
 
 class LearnerProfileSerializer(serializers.ModelSerializer):
     skillLevel = serializers.CharField(source='skill_level')
-    learningGoals = serializers.JSONField(source='learning_goals')
     learningGoals = serializers.JSONField(source='learning_goals')
     dailyStudyTime = serializers.IntegerField(source='daily_study_time')
     onboardingCompleted = serializers.BooleanField(source='onboarding_completed')
@@ -271,6 +270,13 @@ class LabSerializer(serializers.ModelSerializer):
 from .models import StudySession
 
 class StudySessionSerializer(serializers.ModelSerializer):
+    conceptId = serializers.PrimaryKeyRelatedField(
+        source='concept',
+        queryset=Concept.objects.all(),
+        required=False,
+        allow_null=True
+    )
+    conceptTitle = serializers.CharField(source='concept.title', read_only=True)
     startedAt = serializers.DateTimeField(source='started_at')
     endedAt = serializers.DateTimeField(source='ended_at', read_only=True)
     totalDuration = serializers.IntegerField(source='total_duration')
@@ -280,7 +286,10 @@ class StudySessionSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = StudySession
-        fields = ('id', 'user', 'startedAt', 'endedAt', 'totalDuration', 'focusDuration', 'distractionCount', 'focusPercentage')
+        fields = (
+            'id', 'user', 'conceptId', 'conceptTitle', 'startedAt', 'endedAt',
+            'totalDuration', 'focusDuration', 'distractionCount', 'focusPercentage'
+        )
         read_only_fields = ('user', 'endedAt')
 
 
@@ -375,7 +384,7 @@ class BookingSerializer(serializers.ModelSerializer):
 
         if has_configured_availability and requested_time_key not in available_times:
             raise serializers.ValidationError(
-                {'requestedStartTime': 'Selected time is outside this mentor’s availability.'}
+                {'requestedStartTime': "Selected time is outside this mentor's availability."}
             )
 
         requested_end = requested_start + timedelta(minutes=duration_minutes)
@@ -426,3 +435,4 @@ class BookingSerializer(serializers.ModelSerializer):
                 validated_data['slot'] = slot
 
             return super().create(validated_data)
+

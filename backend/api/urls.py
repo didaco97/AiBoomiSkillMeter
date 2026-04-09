@@ -17,6 +17,17 @@ from .views import (
     mentor_stats_view, mentor_availability_view, mentor_payments_view,
     upload_resume
 )
+from .cognitive_views import (
+    complete_recall_session_view,
+    cognitive_dashboard_view,
+    cognitive_lag_zones_view,
+    cognitive_profile_view,
+    cognitive_velocity_view,
+    evaluate_concept_explanation,
+    log_cognitive_signals,
+    recall_schedule_view,
+    weekly_brief_view,
+)
 
 # AI Interview routes
 from .interview_routes import (
@@ -57,6 +68,15 @@ urlpatterns = [
     path('concepts/<int:concept_id>/complete/', mark_concept_complete, name='concept_complete'),
     path('concepts/<int:concept_id>/generate-notes/', generate_concept_notes, name='concept_generate_notes'),
     path('concepts/<int:concept_id>/generate-quiz/', generate_concept_quiz, name='concept_generate_quiz'),
+    path('concepts/<int:concept_id>/evaluate-explanation/', evaluate_concept_explanation, name='concept_evaluate_explanation'),
+    path('cognitive/signals/', log_cognitive_signals, name='cognitive_signal_log'),
+    path('cognitive/dashboard/', cognitive_dashboard_view, name='cognitive_dashboard'),
+    path('cognitive/profile/', cognitive_profile_view, name='cognitive_profile'),
+    path('cognitive/lag-zones/', cognitive_lag_zones_view, name='cognitive_lag_zones'),
+    path('cognitive/velocity/', cognitive_velocity_view, name='cognitive_velocity'),
+    path('cognitive/recall-schedule/', recall_schedule_view, name='cognitive_recall_schedule'),
+    path('cognitive/recall/<int:recall_id>/complete/', complete_recall_session_view, name='cognitive_recall_complete'),
+    path('cognitive/weekly-brief/', weekly_brief_view, name='cognitive_weekly_brief'),
     
     path('assessments/<int:pk>/', AssessmentDetailView.as_view(), name='assessment_detail'),
     path('assessments/<int:assessment_id>/submit/', submit_assessment, name='assessment_submit'),

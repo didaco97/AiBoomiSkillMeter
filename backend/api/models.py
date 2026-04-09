@@ -1,6 +1,34 @@
 from django.db import models
 from django.contrib.auth.models import User
 
+LOW_MEDIUM_HIGH_CHOICES = [
+    ('low', 'Low'),
+    ('medium', 'Medium'),
+    ('high', 'High'),
+]
+
+REASONING_DEPTH_CHOICES = [
+    ('surface', 'Surface'),
+    ('conceptual', 'Conceptual'),
+    ('transferable', 'Transferable'),
+]
+
+LAG_TYPE_CHOICES = [
+    ('working_memory', 'Working Memory'),
+    ('abstract_reasoning', 'Abstract Reasoning'),
+    ('retention', 'Retention'),
+    ('attention', 'Attention'),
+    ('transfer', 'Transfer'),
+    ('none', 'None'),
+]
+
+LAG_SEVERITY_CHOICES = [
+    ('none', 'None'),
+    ('low', 'Low'),
+    ('medium', 'Medium'),
+    ('high', 'High'),
+]
+
 
 class LearnerProfile(models.Model):
     """
@@ -173,6 +201,7 @@ class DailyTask(models.Model):
         ('video', 'Watch Video'),
         ('notes', 'Read Notes'),
         ('assessment', 'Take Assessment'),
+        ('recall', 'Complete Recall'),
     ]
 
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='daily_tasks')
@@ -254,6 +283,13 @@ class StudySession(models.Model):
     Stores focus/study session data from the Study Room feature.
     """
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='study_sessions')
+    concept = models.ForeignKey(
+        Concept,
+        on_delete=models.SET_NULL,
+        related_name='study_sessions',
+        null=True,
+        blank=True
+    )
     started_at = models.DateTimeField()
     ended_at = models.DateTimeField(auto_now_add=True)
     total_duration = models.IntegerField(default=0)  # Total session time in seconds
@@ -267,6 +303,132 @@ class StudySession(models.Model):
 
     class Meta:
         ordering = ['-ended_at']
+
+
+class CognitiveBehaviorLog(models.Model):
+    """
+    Raw cognitive and behavioral telemetry collected while a learner studies a concept.
+    """
+    EVENT_TYPES = [
+        ('VIDEO_PAUSE', 'Video Pause'),
+        ('VIDEO_REPLAY', 'Video Replay'),
+        ('VIDEO_SPEED_CHANGE', 'Video Speed Change'),
+        ('VIDEO_PROGRESS', 'Video Progress'),
+        ('VIDEO_ABANDON', 'Video Abandon'),
+        ('NOTES_DWELL', 'Notes Dwell'),
+        ('NOTES_SCROLL', 'Notes Scroll'),
+        ('NOTES_REVISIT', 'Notes Revisit'),
+        ('QUIZ_ANSWER', 'Quiz Answer'),
+        ('QUIZ_CHANGE', 'Quiz Answer Change'),
+        ('QUIZ_SUBMIT', 'Quiz Submit'),
+        ('EXPLANATION_EVALUATION', 'Explanation Evaluation'),
+    ]
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='cognitive_behavior_logs')
+    concept = models.ForeignKey(Concept, on_delete=models.CASCADE, related_name='cognitive_behavior_logs')
+    event_type = models.CharField(max_length=50, choices=EVENT_TYPES)
+    metadata = models.JSONField(default=dict, blank=True)
+    timestamp = models.DateTimeField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"{self.user.username} - {self.concept.title} - {self.event_type}"
+
+    class Meta:
+        ordering = ['timestamp', 'id']
+        indexes = [
+            models.Index(fields=['user', 'concept', 'timestamp']),
+            models.Index(fields=['user', 'event_type']),
+        ]
+
+
+class ConceptCognitiveScore(models.Model):
+    """
+    Structured concept-level cognitive model derived from behavior, assessments, and AI evaluation.
+    """
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='concept_cognitive_scores')
+    concept = models.ForeignKey(Concept, on_delete=models.CASCADE, related_name='cognitive_scores')
+    comprehension_speed = models.IntegerField(default=0)
+    retention_strength = models.IntegerField(default=0)
+    reasoning_depth_score = models.IntegerField(default=0)
+    attention_consistency = models.IntegerField(default=0)
+    confidence_stability = models.IntegerField(default=0)
+    retention_risk = models.CharField(max_length=10, choices=LOW_MEDIUM_HIGH_CHOICES, default='medium')
+    reasoning_depth = models.CharField(max_length=20, choices=REASONING_DEPTH_CHOICES, default='surface')
+    lag_type = models.CharField(max_length=30, choices=LAG_TYPE_CHOICES, default='none')
+    lag_severity = models.CharField(max_length=10, choices=LAG_SEVERITY_CHOICES, default='none')
+    recommended_action = models.TextField(blank=True)
+    ai_explanation = models.TextField(blank=True)
+    explanation_evaluation = models.JSONField(default=dict, blank=True)
+    raw_signals = models.JSONField(default=dict, blank=True)
+    assessed_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"{self.user.username} - {self.concept.title}"
+
+    class Meta:
+        unique_together = ['user', 'concept']
+        ordering = ['-assessed_at']
+
+
+class RecallSession(models.Model):
+    """
+    Scheduled spaced-recall session for a single concept.
+    """
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='recall_sessions')
+    concept = models.ForeignKey(Concept, on_delete=models.CASCADE, related_name='recall_sessions')
+    scheduled_date = models.DateField()
+    repetition_number = models.IntegerField(default=0)
+    interval_days = models.IntegerField(default=0)
+    easiness_factor = models.FloatField(default=2.5)
+    score = models.FloatField(null=True, blank=True)
+    retention_delta = models.FloatField(null=True, blank=True)
+    completed = models.BooleanField(default=False)
+    completed_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"{self.user.username} - {self.concept.title} - r{self.repetition_number}"
+
+    class Meta:
+        unique_together = ['user', 'concept', 'repetition_number']
+        ordering = ['completed', 'scheduled_date', 'id']
+
+
+class CognitiveProfile(models.Model):
+    """
+    Aggregate cognitive profile for a learner across all scored concepts.
+    """
+    user = models.OneToOneField(User, on_delete=models.CASCADE, related_name='cognitive_profile')
+    comprehension_speed = models.FloatField(default=0)
+    retention_strength = models.FloatField(default=0)
+    reasoning_depth_score = models.FloatField(default=0)
+    attention_consistency = models.FloatField(default=0)
+    confidence_stability = models.FloatField(default=0)
+    dominant_lag_type = models.CharField(max_length=30, choices=LAG_TYPE_CHOICES, default='none')
+    best_focus_window = models.CharField(max_length=20, blank=True)
+    total_concepts_scored = models.IntegerField(default=0)
+    last_updated = models.DateTimeField(auto_now=True)
+
+    @property
+    def overall_cognitive_index(self):
+        weights = {
+            'comprehension': 0.25,
+            'retention': 0.30,
+            'reasoning': 0.20,
+            'attention': 0.15,
+            'confidence': 0.10,
+        }
+        return round(
+            self.comprehension_speed * weights['comprehension'] +
+            self.retention_strength * weights['retention'] +
+            self.reasoning_depth_score * weights['reasoning'] +
+            self.attention_consistency * weights['attention'] +
+            self.confidence_stability * weights['confidence']
+        )
+
+    def __str__(self):
+        return f"{self.user.username} cognitive profile"
 
 
 class NotificationLog(models.Model):

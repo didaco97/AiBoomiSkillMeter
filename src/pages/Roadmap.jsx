@@ -11,6 +11,7 @@ import { motion } from 'framer-motion';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/contexts/AuthContext';
 import { useState } from 'react';
+import { handleCourseThumbnailError, resolveCourseThumbnail } from '@/lib/courseArtwork';
 
 export default function Roadmap() {
   const { currentRoadmap, selectConcept } = useLearning();
@@ -63,7 +64,13 @@ export default function Roadmap() {
     <div className="space-y-6">
       {/* Header */}
       <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="flex flex-col lg:flex-row gap-6">
-        <img src={course.thumbnail} alt={course.title} className="w-full lg:w-64 h-40 rounded-xl object-cover" />
+        <img
+          src={resolveCourseThumbnail(course.thumbnail, course.title)}
+          alt={course.title}
+          data-course-title={course.title}
+          onError={handleCourseThumbnailError}
+          className="w-full lg:w-64 h-40 rounded-xl object-cover"
+        />
         <div className="flex-1">
           <div className="flex items-center gap-2 mb-2">
             <Badge variant="secondary" className="capitalize">{course.difficulty}</Badge>

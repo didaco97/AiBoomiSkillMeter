@@ -14,6 +14,7 @@ import Onboarding from "./pages/Onboarding";
 import Dashboard from "./pages/Dashboard";
 import Roadmap from "./pages/Roadmap";
 import Learn from "./pages/Learn";
+import CognitiveDashboard from "./pages/CognitiveDashboard";
 import Progress from "./pages/Progress";
 import Notifications from "./pages/Notifications";
 import Profile from "./pages/Profile";
@@ -25,7 +26,6 @@ import MentorDashboard from "./pages/MentorDashboard";
 import MeetingRoom from "./pages/MeetingRoom";
 import VerifyCertificate from "./pages/VerifyCertificate";
 import InterviewRoom from "./pages/InterviewRoom";
-import Index from "./pages/Index";
 import NotFound from "./pages/NotFound";
 import { useEffect } from "react";
 import { toast } from "sonner";
@@ -63,19 +63,20 @@ const App = () => {
                 <Route path="/verify" element={<VerifyCertificate />} />
 
                 {/* Protected Routes */}
-                <Route path="/dashboard" element={<Dashboard />} />
-                <Route path="/roadmap" element={<Roadmap />} />
-                <Route path="/learn" element={<Learn />} />
-                <Route path="/progress" element={<Progress />} />
-                <Route path="/notifications" element={<Notifications />} />
-                <Route path="/profile" element={<Profile />} />
-                <Route path="/practice-lab" element={<PracticeLab />} />
+                <Route path="/dashboard" element={<ProtectedRoute redirectMentorTo="/mentor/dashboard"><Dashboard /></ProtectedRoute>} />
+                <Route path="/roadmap" element={<ProtectedRoute><Roadmap /></ProtectedRoute>} />
+                <Route path="/learn" element={<ProtectedRoute><Learn /></ProtectedRoute>} />
+                <Route path="/cognitive" element={<ProtectedRoute><CognitiveDashboard /></ProtectedRoute>} />
+                <Route path="/progress" element={<ProtectedRoute><Progress /></ProtectedRoute>} />
+                <Route path="/notifications" element={<ProtectedRoute><Notifications /></ProtectedRoute>} />
+                <Route path="/profile" element={<ProtectedRoute><Profile /></ProtectedRoute>} />
+                <Route path="/practice-lab" element={<ProtectedRoute><PracticeLab /></ProtectedRoute>} />
                 <Route path="/study-room" element={<ProtectedRoute><StudyRoom /></ProtectedRoute>} />
                 <Route path="/mentor-connect" element={<ProtectedRoute><MentorConnect /></ProtectedRoute>} />
-                <Route path="/mentor/dashboard" element={<ProtectedRoute><MentorDashboard /></ProtectedRoute>} />
+                <Route path="/mentor/dashboard" element={<ProtectedRoute mentorOnly><MentorDashboard /></ProtectedRoute>} />
                 <Route path="/room/:roomId" element={<ProtectedRoute><MeetingRoom /></ProtectedRoute>} />
                 <Route path="/interview-room" element={<ProtectedRoute><InterviewRoom /></ProtectedRoute>} />
-                <Route path="/settings" element={<Settings />} />
+                <Route path="/settings" element={<ProtectedRoute><Settings /></ProtectedRoute>} />
 
                 {/* Catch-all */}
                 <Route path="*" element={<NotFound />} />

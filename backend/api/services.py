@@ -65,7 +65,7 @@ class YouTubeService:
         search_query = urllib.parse.quote(query)
         return {
             'video_url': f"https://www.youtube.com/results?search_query={search_query}",
-            'thumbnail': 'https://via.placeholder.com/480x360?text=Search+YouTube'
+            'thumbnail': ''
         }
 
 class ContentDiscoveryService:
