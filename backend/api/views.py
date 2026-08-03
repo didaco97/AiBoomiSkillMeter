@@ -739,7 +739,10 @@ def verify_certificate(request, cert_id):
         
         # Ensure it's completed (security check)
         if roadmap.progress < 100:
-            return Response({'error': 'Certificate invalid'}, status=400)
+            return Response(
+                {'valid': False, 'error': 'Certificate invalid'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
             
         data = {
             'valid': True,
