@@ -1,100 +1,104 @@
-# SkillMeter AI
+<h1 align="center"><img src="public/favicon.svg" width="44" height="44" align="absmiddle" alt="Blue SM logo"> &nbsp;SkillMeter AI</h1>
 
-SkillMeter AI is an AI-powered learning platform that turns scattered free learning resources into structured, trackable learning journeys. Users can create personalized roadmaps, study lesson content, take quizzes, review their progress, and use AI-supported features for mentoring, interview practice, and cognitive learning insights.
+<p align="center"><strong>A personal roadmap for what to learn next and what to practice again.</strong></p>
 
-`README2.md` contains the previous long-form documentation.
+<p align="center">
+  <a href="#how-learning-works">How learning works</a> &nbsp;·&nbsp;
+  <a href="#inside-the-brain-map">Brain Map</a> &nbsp;·&nbsp;
+  <a href="#run-locally">Run locally</a> &nbsp;·&nbsp;
+  <a href="#explore-the-code">Explore the code</a>
+</p>
 
-## What The Project Does
+![The SkillMeter landing page with its blue SM mark, illustrated crowd, and assessment entry point.](docs/readme/landing.png)
 
-- Generates personalized learning roadmaps from a topic and skill level
-- Organizes learning into chapters and concepts with progress tracking
-- Supports lesson flow with YouTube video lessons, notes, and quizzes
-- Tracks learner progress, streaks, notifications, and daily tasks
-- Includes a Brain Map / cognitive dashboard with recall and explanation-based evaluation
-- Supports mentor discovery, mentor bookings, mentor dashboard access, and live sessions
-- Includes a mock interview room, study room, and practice coding lab
-- Generates certificates and supports public certificate verification
+<table>
+  <tr>
+    <td width="200"><a href="https://youtu.be/ognv_MzsaHc?si=DeKNlq7-4gisGsDa"><img src="https://i.ytimg.com/vi/ognv_MzsaHc/mqdefault.jpg" width="200" alt="Play the SkillMeter AI video walkthrough"></a></td>
+    <td><strong>Product demo</strong><br>The Learning App That Actually Understands Your Brain<br><a href="https://youtu.be/ognv_MzsaHc?si=DeKNlq7-4gisGsDa">▶ Watch the SkillMeter demo on YouTube</a></td>
+  </tr>
+</table>
 
-## What Is Already Built
+SkillMeter AI helps self-taught learners turn a topic into a course they can finish. Choose a topic and a starting level, work through video lessons, and check your understanding with quizzes. As you study, your **Brain Map** keeps track of concepts that could use another pass.
 
-- Authentication and onboarding flow for learners and mentors
-- AI-generated course roadmap creation
-- Learning dashboard, roadmap page, lesson page, progress page, and notifications
-- Quiz submission, explanation review, and Brain Map scoring flow
-- Mentor marketplace, Mentor Studio, booking workflow, and meeting room
-- Tavus-based mock interview experience with saved session and report flow
-- Practice lab with Monaco editor and multi-language execution support
-- Study room with focus-session tracking
-- PDF certificate generation and verification page
+## How learning works
 
-## Tech Stack
+| Stage | What you do |
+| --- | --- |
+| **Build your roadmap** | Enter a topic such as Python and choose your level. SkillMeter organizes it into chapters and concepts, with YouTube lessons for each step. |
+| **Test your understanding** | Watch a lesson, review its notes, and take the concept quiz. Explain the idea in your own words to get feedback on your reasoning. |
+| **Revisit a concept** | Open the Brain Map to find a topic flagged for review. Record how a recall session went so SkillMeter can schedule the next one. |
+| **Share your progress** | Finish a roadmap to download a PDF certificate. Its ID opens a public verification page showing the learner, course, and completion record. |
 
-### Frontend
+## Inside the Brain Map
 
-- React 18
-- Vite
-- React Router
-- Tailwind CSS
-- shadcn/ui
-- Framer Motion
-- Recharts
-- Monaco Editor
+Two learners can finish the same lesson and need different practice. The Brain Map brings quiz results, written explanations, and recall history into one view. Its **concept heatmap** highlights individual topics, while the **weekly brief** suggests where to spend the next study session.
 
-### Backend
+![SkillMeter Brain Map showing scored concepts, pending reviews, a learning profile, and a weekly brief.](docs/readme/brain-map.png)
 
-- Django 5
-- Django REST Framework
-- SimpleJWT
-- SQLite for local development
-- ReportLab
-- qrcode
+*The dashboard above uses sample learner data.*
 
-### AI And Integrations
+### More ways to practice
 
-- Google Gemini
-- YouTube Data API
-- Tavus
-- Twilio / WhatsApp
-- Gmail SMTP
-- Piston API
+- **Practice Lab** — Write and save multi-file projects in the Monaco editor. Preview HTML and CSS in the browser, or run supported languages through Piston.
+- **Study Room** — Start a timed focus session and use camera-assisted tracking to log focused time and distractions against a lesson.
+- **Mentor Connect** — Browse mentors and request a session. Mentors manage availability and bookings in Mentor Studio.
+- **Interview Room** — Choose a topic and level for a Tavus mock interview. Review the session transcript and performance report afterward.
 
-## Project Structure
+## Run locally
 
-- `src/` - React frontend
-- `backend/` - Django backend, APIs, models, and migrations
-- `public/` - static assets
+Use Node.js with npm and Python 3.12. Start Django and Vite in separate terminals from the repository root.
 
-## Run Locally
+> In a **fresh GitHub clone**, the frontend imports four helpers from `src/lib/` that are present in the working project but omitted from `main` at `e443b2e`. Copy `authRoutes.js`, `cognitiveSignals.js`, `courseArtwork.js`, and `youtube.js` from the working project into that directory before starting Vite.
 
-### Frontend
+### 1. Start the Django API
 
-```bash
-npm install
-npm run dev
+Create a virtual environment inside `backend`.
+
+```sh
+cd backend
+python -m venv .venv
 ```
 
-### Backend
+Activate it with `.\.venv\Scripts\Activate.ps1` in PowerShell or `source .venv/bin/activate` in Bash. For a first-time setup, copy `.env.example` to `.env` in this directory and fill in the keys for the features you plan to use.
 
-```bash
-cd backend
-pip install -r requirements.txt
+```sh
+python -m pip install -r requirements.txt
 python manage.py migrate
 python manage.py runserver 8001
 ```
 
-## Environment
+### 2. Start the web app
 
-The backend reads environment variables from `backend/.env`.
+Run these commands from the repository root in the second terminal.
 
-Core keys:
+```sh
+npm ci
+npm run dev
+```
 
-- `GEMINI_API_KEY`
-- `YOUTUBE_API_KEY`
+Open [SkillMeter at localhost:8080](http://localhost:8080). The frontend connects to Django at `127.0.0.1:8001`. Choose **Get Started** to create a learner account and build your first roadmap.
 
-Optional integrations:
+<details>
+<summary><strong>Service configuration</strong></summary>
 
-- `TAVUS_API_KEY`
-- `TWILIO_ACCOUNT_SID`
-- `TWILIO_AUTH_TOKEN`
-- `EMAIL_HOST_USER`
-- `EMAIL_HOST_PASSWORD`
+| Feature | Backend environment variables |
+| --- | --- |
+| Roadmaps, notes, quizzes, and explanation feedback | `GEMINI_API_KEY` |
+| YouTube lesson lookup | `YOUTUBE_API_KEY` |
+| Live AI interviews | `TAVUS_API_KEY` plus `TAVUS_REPLICA_ID` or `TAVUS_PERSONA_ID` |
+| Email notifications | `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD` |
+| WhatsApp notifications | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_WHATSAPP_NUMBER` |
+
+The [backend environment template](backend/.env.example) lists the remaining settings, including Tavus callbacks.
+
+</details>
+
+## Explore the code
+
+| Area | Implementation |
+| --- | --- |
+| Web app | React, Vite, Tailwind CSS, shadcn/ui, and Framer Motion. [Page routes](src/App.jsx) · [Landing page](src/pages/Landing.jsx) |
+| Learning and recall | Django REST Framework, SQLite, and Gemini power the learning flow. Recharts renders the Brain Map. [Scoring and recall logic](backend/api/cognitive_services.py) · [Dashboard](src/pages/CognitiveDashboard.jsx) |
+| Certificates | ReportLab generates the PDF and QR code. The verification API checks the ID against the completed roadmap. [PDF generation](backend/api/utils/certificate.py) · [Verification tests](backend/api/test_certificate_verification.py) |
+
+For the broader product design, see the [product requirements](SkillMeterAI_PRD.md) and [cognitive learning design](SkillMeterAICognitive_Implementation_Plan.md).
